@@ -76,5 +76,5 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: shat-mobile-android
-          path: apps/mobile/*.apk
+          path: apps/mobile/**/*.apk
           if-no-files-found: error
