@@ -99,9 +99,10 @@ jobs:
           ANDROID_SDK_ROOT: /home/runner/android-sdk
           ANDROID_NDK_HOME: /home/runner/android-sdk/ndk/27.1.12297006
         run: |
-          echo "sdk.dir=$(echo $ANDROID_HOME)" > local.properties
-          echo "ndk.dir=$(echo $ANDROID_NDK_HOME)" >> local.properties
+          echo "sdk.dir=$ANDROID_HOME" > local.properties
           cat local.properties
+          echo "=== NDK dir ==="
+          ls "$ANDROID_HOME/ndk/" 2>&1 || true
           ./gradlew :app:assembleDebug --no-daemon -Dorg.gradle.jvmargs="-Xmx1536m -XX:MaxMetaspaceSize=384m" -Dkotlin.daemon.enabled=false --stacktrace --stacktrace
 
       - name: Upload APK artifact
