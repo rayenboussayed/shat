@@ -161,6 +161,62 @@ jobs:
         if: always()
         run: docker compose -f infrastructure/docker/compose.production.yaml down -v
 
+  build-mobile:
+    name: Build and attach Android APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: write
+    env:
+      EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          api-level: 36
+          build-tools: 36.0.0
+
+      - name: Set up Node.js 26.13.1
+        uses: actions/setup-node@cdca7365b2dadb8aad0a33bc7601856ffabcc48e # v4.3.0
+        with:
+          node-version: '26.13.1'
+
+      - name: Install dependencies (frozen lockfile)
+        run: npm ci
+
+      - name: Verify Expo token is present
+        run: |
+          if [ -z "$EXPO_TOKEN" ]; then
+            echo "EXPO_TOKEN secret is required for EAS local builds." >&2
+            exit 1
+          fi
+
+      - name: EAS local Android build (no cloud)
+        working-directory: apps/mobile
+        run: npx --yes eas-cli@latest build --local --platform android --profile e2e-test --non-interactive
+
+      - name: Attach APK to GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          APK=$(ls apps/mobile/**/*.apk | head -n 1)
+          if [ -z "$APK" ]; then
+            echo "No APK produced." >&2
+            exit 1
+          fi
+          gh release upload "${{ github.ref_name }}" "$APK" --clobber
+
   production:
     name: Production approval and record
     needs: staging-smoke

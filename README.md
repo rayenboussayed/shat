@@ -168,9 +168,12 @@ mutable `latest` tag. A staging smoke job checks `/health`; a `production`
 environment job then records the deploy and rollback commands behind required
 reviewers. CI does not deploy to a remote host by itself.
 
-Publish the Android APK as an asset on the `v1.0.0` GitHub Release. The
-workflow itself publishes only container images, so attach the asset separately
-with the GitHub CLI. This needs a token with repository access:
+The `release.yml` workflow now builds the Android APK with local EAS (no cloud)
+and attaches it to the GitHub Release automatically (job `build-mobile`), so no
+manual `gh release upload` is required. That job needs the `EXPO_TOKEN`
+repository secret; if it is absent, the container images are still published
+and the APK can be attached manually with the GitHub CLI. This needs a token
+with repository access:
 
 ```bash
 gh release create v1.0.0 \
