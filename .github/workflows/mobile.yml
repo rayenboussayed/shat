@@ -79,10 +79,11 @@ jobs:
           ./gradlew :app:assembleDebug --no-daemon -Dorg.gradle.jvmargs="-Xmx1536m -XX:MaxMetaspaceSize=384m" --stacktrace > /tmp/gradle.log 2>&1
           STATUS=$?
           if [ $STATUS -ne 0 ]; then
-            echo "--- gradle error tail ---"
-            tail -40 /tmp/gradle.log
-            echo "::error::gradle assembleDebug failed (exit $STATUS). See tail above."
-            grep -E "^(FAILURE|What went wrong|Execution failed|> Task :app:[a-zA-Z]+ FAILED|error:|e: |AAPT2 error)" /tmp/gradle.log | head -20 | while IFS= read -r line; do echo "::error::$line"; done
+            MSG=$(tail -30 /tmp/gradle.log | head -c 3000)
+            MSG=${MSG//'%'/'%25'}
+            MSG=${MSG//$'\n'/'%0A'}
+            MSG=${MSG//$'\r'/'%0D'}
+            echo "::error::gradle tail: $MSG"
           fi
           exit $STATUS
 
@@ -118,8 +119,18 @@ jobs:
       - name: Build iOS (simulator, no signing, no EAS)
         working-directory: apps/mobile/ios
         run: |
-          set -e
+          set +e
           WORKSPACE=$(ls *.xcworkspace | head -n 1)
           SCHEME="SHAT"
           echo "Workspace: $WORKSPACE, Scheme: $SCHEME"
-          xcodebuild -workspace "$WORKSPACE" -scheme "$SCHEME" -sdk iphonesimulator -configuration Debug build CODE_SIGNING_ALLOWED=NO
+          ls *.xcodeproj/xcshareddata/xcschemes/ 2>&1 || echo "no shared schemes dir"
+          xcodebuild -workspace "$WORKSPACE" -scheme "$SCHEME" -sdk iphonesimulator -configuration Debug build CODE_SIGNING_ALLOWED=NO > /tmp/xcode.log 2>&1
+          STATUS=$?
+          if [ $STATUS -ne 0 ]; then
+            MSG=$(tail -30 /tmp/xcode.log | head -c 3000)
+            MSG=${MSG//'%'/'%25'}
+            MSG=${MSG//$'\n'/'%0A'}
+            MSG=${MSG//$'\r'/'%0D'}
+            echo "::error::xcode tail: $MSG"
+          fi
+          exit $STATUS
