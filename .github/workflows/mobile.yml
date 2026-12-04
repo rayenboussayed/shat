@@ -77,7 +77,7 @@ jobs:
 
       - name: Build APK (fully local Gradle build, no EAS)
         working-directory: apps/mobile/android
-        run: ./gradlew :app:assembleDebug --no-daemon
+        run: ./gradlew :app:assembleDebug --no-daemon -Dorg.gradle.jvmargs="-Xmx2048m -XX:MaxMetaspaceSize=512m" -Dkotlin.daemon.enabled=false
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
@@ -113,9 +113,6 @@ jobs:
         run: |
           set -e
           WORKSPACE=$(ls *.xcworkspace | head -n 1)
-          SCHEME=$(ls *.xcodeproj/xcshareddata/xcschemes/*.xcscheme 2>/dev/null | head -n 1 | xargs -I{} basename {} .xcscheme)
-          if [ -z "$SCHEME" ]; then
-            SCHEME="SHAT"
-          fi
+          SCHEME="SHAT"
           echo "Workspace: $WORKSPACE, Scheme: $SCHEME"
-          xcodebuild -workspace "$WORKSPACE" -scheme "$SCHEME" -sdk iphonesimulator -configuration Debug build CODE_SIGNING_ALLOWED=NO
+          xcodebuild -workspace "$WORKSPACE" -scheme "$SCHEME" -sdk iphonesimulator -configuration Debug build CODE_SIGNING_ALLOWED=NO -destination 'platform=iOS Simulator,name=iPhone 16' 2>&1 | tail -40
