@@ -1,13 +1,10 @@
 # SHAT mobile build (local, no Expo cloud / no EAS).
 #
-# Builds the Expo/React Native Android app without any Expo service:
-#   - no `eas` commands, no EXPO_TOKEN
-#   - JS bundle made locally by Metro during assembleDebug
-#   - `expo-updates` disabled in app.json
-#
-# Uses mingc/android-build-box container which ships JDK 8/11/17/21, Android
-# SDK 28-36, build-tools up to 36.1.0, NDK, Node 24, React Native.
-# Java 17 is selected via JAVA_HOME (not jenv, which failed to activate in CI).
+# Builds the Expo/React Native Android app without any Expo service.
+# Uses mingc/android-build-box container (JDK 8/11/17/21, Android SDK 28-36,
+# build-tools up to 36.1.0, NDK, Node 24, React Native).
+# Java 17 selected via JAVA_HOME. npm ci uses --ignore-engines (project
+# targets Node 26 but the image ships Node 24; the build works with 24).
 #
 # Native mobile builds are intentionally NOT part of the main CI verify job.
 
@@ -34,17 +31,17 @@ jobs:
     container:
       image: mingc/android-build-box:latest
     steps:
-      - name: Activate Java 17
+      - name: Activate Java 17 and environment
         run: |
           export JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64
           echo "JAVA_HOME=$JAVA_HOME" >> $GITHUB_ENV
           echo "$JAVA_HOME/bin" >> $GITHUB_PATH
+          export ANDROID_HOME=/opt/android-sdk
+          echo "ANDROID_HOME=$ANDROID_HOME" >> $GITHUB_ENV
+          echo "$ANDROID_HOME/cmdline-tools/latest/bin" >> $GITHUB_PATH
+          echo "$ANDROID_HOME/platform-tools" >> $GITHUB_PATH
           java -version
-
-      - name: Set up Node.js 26.13.1
-        uses: actions/setup-node@cdca7365b2dadb8aad0a33bc7601856ffabcc48e # v4.3.0
-        with:
-          node-version: '26.13.1'
+          node --version
 
       - name: Checkout
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
@@ -52,7 +49,7 @@ jobs:
           persist-credentials: false
 
       - name: Install dependencies (frozen lockfile)
-        run: npm ci
+        run: npm ci --ignore-engines
 
       - name: Prebuild Android (Continuous Native Generation)
         working-directory: apps/mobile
