@@ -10,7 +10,7 @@ export * from "../../../../packages/database/src/schema.ts";
 const pool = new Pool({ connectionString: process.env.DATABASE_URL });
 
 /** Drizzle database handle with the shared database schema attached. */
-const db = drizzle(pool, { schema });
+const db = drizzle({ client: pool, schema });
 
 let poolClosed = false;
 let closePromise: Promise<void> | undefined;

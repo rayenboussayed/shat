@@ -1,4 +1,5 @@
 import { Injectable } from "@nestjs/common";
+import { publicErrorBody } from "../app.filter.ts";
 import { decodeCanonicalBase64 } from "../encoding.ts";
 import { randomUUID } from "node:crypto";
 import {
@@ -10,12 +11,11 @@ import {
   sql,
 } from "drizzle-orm";
 import { DatabaseService } from "../db/db.ts";
-import {
-  conversationMembers,
-  conversations,
-  deliveryReceipts,
-  mailboxMessages,
-} from "../db/db.ts";
+import { deliveryReceipts, mailboxMessages } from "../db/db.ts";
+import { checkConversationAccess } from "./access.ts";
+import { checkMailboxQuota } from "./quota.ts";
+import type { MailboxMessageRow } from "./view.ts";
+import { toMailboxMessageView } from "./view.ts";
 import { AuthService } from "../identity/auth.service.ts";
 import type { IdentityResult } from "../identity/schemas.ts";
 import type {
@@ -29,27 +29,12 @@ import type {
 /** Longest accepted mailbox retention, matching attachment uploads (30 days). */
 const MAX_MAILBOX_RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
 
-/** Bounds on live queued envelopes held for one recipient device. */
-export const MAILBOX_MAX_QUEUED_MESSAGES = 1000;
-/** Maximum total size in bytes of live queued envelopes for one recipient device. */
-export const MAILBOX_MAX_QUEUED_BYTES = 64 * 1024 * 1024;
-
-/** True when a recipient's live queued usage leaves no room for another envelope. */
-export function exceedsMailboxQuota(count: number, bytes: number): boolean {
-  return count >= MAILBOX_MAX_QUEUED_MESSAGES || bytes > MAILBOX_MAX_QUEUED_BYTES;
-}
-
-const publicError = (statusCode: number) => {
-  const map: Record<number, { error: string; message: string }> = {
-    400: { error: "Bad Request", message: "The request is invalid" },
-    401: { error: "Unauthorized", message: "Authentication is required" },
-    403: { error: "Forbidden", message: "The request is not permitted" },
-    404: { error: "Not Found", message: "The requested resource was not found" },
-    409: { error: "Conflict", message: "The request conflicts with current state" },
-    413: { error: "Payload Too Large", message: "The request payload is too large" },
-  };
-  return { statusCode, ...map[statusCode] };
-};
+/** Re-exported mailbox quota bounds and predicate (canonical definitions live in quota.ts). */
+export {
+  exceedsMailboxQuota,
+  MAILBOX_MAX_QUEUED_BYTES,
+  MAILBOX_MAX_QUEUED_MESSAGES,
+} from "./quota.ts";
 
 function parseExpiry(value: string | undefined): Date | undefined {
   if (!value) return undefined;
@@ -73,12 +58,12 @@ export class MailboxService {
   ): Promise<IdentityResult> {
     const actor = await this.auth.getAuthenticatedActor(headers);
     if (!actor) {
-      return { status: 401, body: publicError(401) };
+      return { status: 401, body: publicErrorBody(401) };
     }
 
     const recipient = await this.auth.getActiveDevice(body.recipientDeviceId);
     if (!recipient) {
-      return { status: 404, body: publicError(404) };
+      return { status: 404, body: publicErrorBody(404) };
     }
 
     const envelopeBuffer = decodeCanonicalBase64(body.envelope, 8192);
@@ -104,41 +89,17 @@ export class MailboxService {
 
     const conversationId = body.conversationId;
     if (conversationId) {
-      const [conversation] = await this.database.db
-        .select({ id: conversations.id })
-        .from(conversations)
-        .where(eq(conversations.id, conversationId))
-        .limit(1);
-      if (!conversation) {
-        return { status: 404, body: publicError(404) };
+      const access = await checkConversationAccess(
+        this.database.db,
+        conversationId,
+        actor.id,
+        body.recipientDeviceId,
+      );
+      if (access === "conversation-missing") {
+        return { status: 404, body: publicErrorBody(404) };
       }
-      const [membership] = await this.database.db
-        .select({ id: conversationMembers.conversationId })
-        .from(conversationMembers)
-        .where(
-          and(
-            eq(conversationMembers.conversationId, conversationId),
-            eq(conversationMembers.memberDeviceId, actor.id),
-            isNull(conversationMembers.leftAt),
-          ),
-        )
-        .limit(1);
-      if (!membership) {
-        return { status: 403, body: publicError(403) };
-      }
-      const [recipientMembership] = await this.database.db
-        .select({ id: conversationMembers.conversationId })
-        .from(conversationMembers)
-        .where(
-          and(
-            eq(conversationMembers.conversationId, conversationId),
-            eq(conversationMembers.memberDeviceId, body.recipientDeviceId),
-            isNull(conversationMembers.leftAt),
-          ),
-        )
-        .limit(1);
-      if (!recipientMembership) {
-        return { status: 403, body: publicError(403) };
+      if (access === "sender-not-member" || access === "recipient-not-member") {
+        return { status: 403, body: publicErrorBody(403) };
       }
     }
 
@@ -146,7 +107,7 @@ export class MailboxService {
     const db = this.database.db;
     const now = new Date();
 
-    type MailboxRow = typeof mailboxMessages.$inferSelect;
+    type MailboxRow = MailboxMessageRow;
     let resultRow: MailboxRow | undefined;
     let quotaExceeded = false;
 
@@ -173,21 +134,9 @@ export class MailboxService {
         return;
       }
 
-      const [usage] = await transaction
-        .select({
-          count: sql<string>`count(*)::text`,
-          bytes: sql<string>`coalesce(sum(octet_length(${mailboxMessages.envelope})), 0)::text`,
-        })
-        .from(mailboxMessages)
-        .where(
-          and(
-            eq(mailboxMessages.recipientDeviceId, body.recipientDeviceId),
-            eq(mailboxMessages.status, "queued"),
-            gt(mailboxMessages.expiresAt, now),
-          ),
-        )
-        .limit(1);
-      if (exceedsMailboxQuota(Number(usage?.count ?? 0), Number(usage?.bytes ?? 0) + envelopeBuffer.length)) {
+      if (
+        await checkMailboxQuota(transaction, body.recipientDeviceId, envelopeBuffer.length, now)
+      ) {
         quotaExceeded = true;
         return;
       }
@@ -218,7 +167,7 @@ export class MailboxService {
     });
 
     if (quotaExceeded) {
-      return { status: 413, body: publicError(413) };
+      return { status: 413, body: publicErrorBody(413) };
     }
     if (!resultRow) {
       return { status: 500, body: { statusCode: 500, error: "Internal Server Error", message: "An unexpected error occurred" } };
@@ -229,13 +178,7 @@ export class MailboxService {
       status: 201,
       body: {
         messageId: row.id,
-        recipientDeviceId: row.recipientDeviceId,
-        conversationId: row.conversationId,
-        senderDeviceId: row.senderDeviceId,
-        envelope: Buffer.from(row.envelope).toString("base64"),
-        enqueuedAt: row.enqueuedAt instanceof Date ? row.enqueuedAt.toISOString() : String(row.enqueuedAt),
-        expiresAt: row.expiresAt instanceof Date ? row.expiresAt.toISOString() : String(row.expiresAt),
-        status: row.status,
+        ...toMailboxMessageView(row),
       },
     };
   }
@@ -247,7 +190,7 @@ export class MailboxService {
   ): Promise<IdentityResult> {
     const actor = await this.auth.getAuthenticatedActor(headers);
     if (!actor) {
-      return { status: 401, body: publicError(401) };
+      return { status: 401, body: publicErrorBody(401) };
     }
     const limit = Math.min(Math.max(query.limit ?? 50, 1), 100);
     const db = this.database.db;
@@ -280,13 +223,7 @@ export class MailboxService {
       body: {
         messages: liveRows.map((row) => ({
           id: row.id,
-          recipientDeviceId: row.recipientDeviceId,
-          conversationId: row.conversationId,
-          senderDeviceId: row.senderDeviceId,
-          envelope: Buffer.from(row.envelope).toString("base64"),
-          enqueuedAt: row.enqueuedAt instanceof Date ? row.enqueuedAt.toISOString() : String(row.enqueuedAt),
-          expiresAt: row.expiresAt instanceof Date ? row.expiresAt.toISOString() : String(row.expiresAt),
-          status: row.status,
+          ...toMailboxMessageView(row),
         })),
       },
     };
@@ -300,7 +237,7 @@ export class MailboxService {
   ): Promise<IdentityResult> {
     const actor = await this.auth.getAuthenticatedActor(headers);
     if (!actor) {
-      return { status: 401, body: publicError(401) };
+      return { status: 401, body: publicErrorBody(401) };
     }
 
     const state = body?.state === "read" ? "read" : "delivered";
@@ -313,10 +250,10 @@ export class MailboxService {
       .where(eq(mailboxMessages.id, params.id))
       .limit(1);
     if (!message) {
-      return { status: 404, body: publicError(404) };
+      return { status: 404, body: publicErrorBody(404) };
     }
     if (message.recipientDeviceId !== actor.id) {
-      return { status: 403, body: publicError(403) };
+      return { status: 403, body: publicErrorBody(403) };
     }
 
     let receiptId = "";

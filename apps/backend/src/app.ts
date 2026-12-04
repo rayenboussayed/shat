@@ -16,6 +16,7 @@ export const publicErrors = new Map<number, { error: string; message: string }>(
   [415, { error: "Unsupported Media Type", message: "The media type is not supported" }],
   [422, { error: "Unprocessable Entity", message: "The request could not be processed" }],
   [429, { error: "Too Many Requests", message: "The request limit was exceeded" }],
+  [503, { error: "Service Unavailable", message: "The service is not configured" }],
 ]);
 
 function getAllowedOrigins(): string[] | false {

@@ -5,9 +5,7 @@ import {
   asc,
   desc,
   eq,
-  gt,
   inArray,
-  isNull,
   sql,
 } from "drizzle-orm";
 import { DatabaseService } from "../db/db.ts";
@@ -20,6 +18,7 @@ import {
 } from "../db/db.ts";
 import { AuthService } from "./auth.service.ts";
 import { decodeBase64 } from "../secrets.ts";
+import { requireActiveActor } from "./active-actor.ts";
 import type {
   ClaimedPrekey,
   DeviceQuery,
@@ -28,15 +27,7 @@ import type {
   SessionHeaders,
   IdentityResult,
 } from "./schemas.ts";
-
-const publicError = (statusCode: number) => {
-  const map: Record<number, { error: string; message: string }> = {
-    401: { error: "Unauthorized", message: "Authentication is required" },
-    403: { error: "Forbidden", message: "The request is not permitted" },
-    404: { error: "Not Found", message: "The requested resource was not found" },
-  };
-  return { statusCode, ...map[statusCode] };
-};
+import { publicErrorBody } from "../app.filter.ts";
 
 /** Signed and one-time prekey publishing, claiming and lookup. */
 @Injectable()
@@ -53,7 +44,7 @@ export class PrekeyService {
   ): Promise<IdentityResult> {
     const actor = await this.auth.getAuthenticatedActor(headers);
     if (!actor) {
-      return { status: 401, body: publicError(401) };
+      return { status: 401, body: publicErrorBody(401) };
     }
 
     const publicKey = decodeBase64(body.publicKey, 32);
@@ -70,20 +61,7 @@ export class PrekeyService {
     const now = new Date();
     const db = this.database.db;
     const result = await db.transaction(async (transaction) => {
-      const [activeActor] = await transaction
-        .select({ id: devices.id })
-        .from(sessions)
-        .innerJoin(devices, eq(sessions.deviceId, devices.id))
-        .where(
-          and(
-            eq(sessions.id, actor.sessionId),
-            eq(sessions.tokenHash, actor.tokenHash),
-            isNull(sessions.revokedAt),
-            gt(sessions.expiresAt, now),
-            isNull(devices.revokedAt),
-          ),
-        )
-        .limit(1);
+      const activeActor = await requireActiveActor(transaction, actor, now);
       if (!activeActor) {
         return undefined;
       }
@@ -113,7 +91,7 @@ export class PrekeyService {
       return prekey;
     });
     if (!result) {
-      return { status: 401, body: publicError(401) };
+      return { status: 401, body: publicErrorBody(401) };
     }
 
     return { status: 201, body: { id: result.id, deviceId: actor.id, keyId: body.keyId } };
@@ -126,7 +104,7 @@ export class PrekeyService {
   ): Promise<IdentityResult> {
     const actor = await this.auth.getAuthenticatedActor(headers);
     if (!actor) {
-      return { status: 401, body: publicError(401) };
+      return { status: 401, body: publicErrorBody(401) };
     }
 
     const prekeys: { keyId: number; publicKey: Buffer }[] = [];
@@ -144,20 +122,7 @@ export class PrekeyService {
     const now = new Date();
     const db = this.database.db;
     const result = await db.transaction(async (transaction) => {
-      const [activeActor] = await transaction
-        .select({ id: devices.id })
-        .from(sessions)
-        .innerJoin(devices, eq(sessions.deviceId, devices.id))
-        .where(
-          and(
-            eq(sessions.id, actor.sessionId),
-            eq(sessions.tokenHash, actor.tokenHash),
-            isNull(sessions.revokedAt),
-            gt(sessions.expiresAt, now),
-            isNull(devices.revokedAt),
-          ),
-        )
-        .limit(1);
+      const activeActor = await requireActiveActor(transaction, actor, now);
       if (!activeActor) {
         return undefined;
       }
@@ -177,7 +142,7 @@ export class PrekeyService {
         .returning({ id: oneTimePrekeys.id });
     });
     if (!result) {
-      return { status: 401, body: publicError(401) };
+      return { status: 401, body: publicErrorBody(401) };
     }
 
     return { status: 201, body: { deviceId: actor.id, published: result.length } };
@@ -190,7 +155,7 @@ export class PrekeyService {
   ): Promise<IdentityResult> {
     const actor = await this.auth.getAuthenticatedActor(headers);
     if (!actor) {
-      return { status: 401, body: publicError(401) };
+      return { status: 401, body: publicErrorBody(401) };
     }
 
     const db = this.database.db;
@@ -251,13 +216,13 @@ export class PrekeyService {
     });
 
     if (result.kind === "unauthorized") {
-      return { status: 401, body: publicError(401) };
+      return { status: 401, body: publicErrorBody(401) };
     }
     if (result.kind === "forbidden") {
-      return { status: 403, body: publicError(403) };
+      return { status: 403, body: publicErrorBody(403) };
     }
     if (result.kind === "not-found" || result.kind === "empty") {
-      return { status: 404, body: publicError(404) };
+      return { status: 404, body: publicErrorBody(404) };
     }
 
     const prekey = result.prekey;
@@ -282,10 +247,10 @@ export class PrekeyService {
   ): Promise<IdentityResult> {
     const actor = await this.auth.getAuthenticatedActor(headers);
     if (!actor) {
-      return { status: 401, body: publicError(401) };
+      return { status: 401, body: publicErrorBody(401) };
     }
     if (!(await this.auth.getActiveDevice(query.deviceId))) {
-      return { status: 404, body: publicError(404) };
+      return { status: 404, body: publicErrorBody(404) };
     }
 
     const db = this.database.db;
@@ -307,7 +272,7 @@ export class PrekeyService {
       .orderBy(desc(signedPrekeys.createdAt))
       .limit(1);
     if (!prekey) {
-      return { status: 404, body: publicError(404) };
+      return { status: 404, body: publicErrorBody(404) };
     }
 
     return {

@@ -14,6 +14,7 @@ import { DatabaseService, attachments } from "../db/db.ts";
 import { AuthService } from "../identity/auth.service.ts";
 import type { Actor } from "../identity/schemas.ts";
 import { digestsEqual, decodeCanonicalBase64, sha256 } from "../encoding.ts";
+import { decodeBase64 } from "../secrets.ts";
 import {
   ATTACHMENT_CAPABILITY_KEY,
   issueDownloadToken,
@@ -158,8 +159,8 @@ export class AttachmentsService {
   }
 
   private verifyDigest(digest: Uint8Array, encodedDigest: string): void {
-    const expected = decodeCanonicalBase64(encodedDigest);
-    if (!expected || expected.length !== 32) {
+    const expected = decodeBase64(encodedDigest, 32);
+    if (!expected) {
       throw new BadRequestException("The digest is invalid");
     }
     if (!digestsEqual(digest, expected)) {

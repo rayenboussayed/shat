@@ -15,17 +15,7 @@ import {
 import { AuthService } from "../identity/auth.service.ts";
 import type { IdentityResult } from "../identity/schemas.ts";
 import type { ConversationCreateBody, ConversationsQuery, SessionHeaders } from "./schemas.ts";
-
-const publicError = (statusCode: number) => {
-  const map: Record<number, { error: string; message: string }> = {
-    400: { error: "Bad Request", message: "The request is invalid" },
-    401: { error: "Unauthorized", message: "Authentication is required" },
-    403: { error: "Forbidden", message: "The request is not permitted" },
-    404: { error: "Not Found", message: "The requested resource was not found" },
-    409: { error: "Conflict", message: "The request conflicts with current state" },
-  };
-  return { statusCode, ...map[statusCode] };
-};
+import { publicErrorBody } from "../app.filter.ts";
 
 /** Direct conversation creation and listing. */
 @Injectable()
@@ -42,7 +32,7 @@ export class ConversationsService {
   ): Promise<IdentityResult> {
     const actor = await this.auth.getAuthenticatedActor(headers);
     if (!actor) {
-      return { status: 401, body: publicError(401) };
+      return { status: 401, body: publicErrorBody(401) };
     }
     if (body.recipientDeviceId === actor.id) {
       return {
@@ -52,7 +42,7 @@ export class ConversationsService {
     }
     const recipient = await this.auth.getActiveDevice(body.recipientDeviceId);
     if (!recipient) {
-      return { status: 404, body: publicError(404) };
+      return { status: 404, body: publicErrorBody(404) };
     }
 
     const db = this.database.db;
@@ -98,7 +88,7 @@ export class ConversationsService {
   ): Promise<IdentityResult> {
     const actor = await this.auth.getAuthenticatedActor(headers);
     if (!actor) {
-      return { status: 401, body: publicError(401) };
+      return { status: 401, body: publicErrorBody(401) };
     }
     const limit = Math.min(Math.max(query.limit ?? 50, 1), 100);
     const offset = Math.max(query.offset ?? 0, 0);

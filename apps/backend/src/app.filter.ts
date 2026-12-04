@@ -55,6 +55,15 @@ export function buildErrorBody(status: number, exception: unknown): Record<strin
   return body;
 }
 
+/**
+ * Builds the public error body for a status from the canonical map.
+ * Unknown codes spread to `{ statusCode }` only, matching the old
+ * per-service closure semantics.
+ */
+export function publicErrorBody(statusCode: number): Record<string, unknown> {
+  return { statusCode, ...publicErrors.get(statusCode) };
+}
+
 /** Converts thrown exceptions into the public API error envelope. */
 @Catch()
 @Injectable()

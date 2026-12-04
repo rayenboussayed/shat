@@ -18,6 +18,10 @@ export class DatabaseHealthIndicator {
    * Probes the database with a bounded query. Any rejection is replaced with a generic
    * error before Terminus sees it, so driver errors (hosts, users, connection strings)
    * cannot leak through a timeout race into the response or its failure data.
+   *
+   * Terminus bounds the response via withTimeout while node-postgres exposes no
+   * per-query cancellation API, so the lingering query cannot be aborted on timeout
+   * and the select-1 probe is kept trivial by design to minimize that window.
    */
   check() {
     return this.indicators

@@ -8,7 +8,6 @@ import {
   isNull,
 } from "drizzle-orm";
 import { DatabaseService } from "../db/db.ts";
-import { readSecretEnv } from "../admin/env-secret.ts";
 import {
   devices,
   deviceIdentityKeys,
@@ -18,10 +17,7 @@ import {
 } from "../db/db.ts";
 import { AuthService } from "./auth.service.ts";
 import {
-  decodeBase64,
   hashToken,
-  matchesSecret,
-  matchesUtf8,
   newSessionToken,
 } from "../secrets.ts";
 import type {
@@ -33,17 +29,9 @@ import type {
   IdentityResult,
 } from "./schemas.ts";
 import { sessionDurationMs } from "./schemas.ts";
-
-const publicError = (statusCode: number) => {
-  const map: Record<number, { error: string; message: string }> = {
-    401: { error: "Unauthorized", message: "Authentication is required" },
-    403: { error: "Forbidden", message: "The request is not permitted" },
-    404: { error: "Not Found", message: "The requested resource was not found" },
-    409: { error: "Conflict", message: "The request conflicts with current state" },
-    503: { error: "Service Unavailable", message: "The service is not configured" },
-  };
-  return { statusCode, ...map[statusCode] };
-};
+import { publicErrorBody } from "../app.filter.ts";
+import { validateEnrollmentInputs } from "./enrollment.ts";
+import type { EnrollmentValidation } from "./enrollment.ts";
 
 /** Device enrollment, listing, revocation and lookup. */
 @Injectable()
@@ -55,34 +43,25 @@ export class DeviceService {
 
   /** Creates a device for the configured bootstrap account. */
   async createDevice(body: DeviceBody, headers: SessionHeaders): Promise<IdentityResult> {
-    const enrollmentToken = readSecretEnv(process.env, "SHAT_ENROLLMENT_TOKEN", 32);
-    const enrollmentUserId = process.env.SHAT_ENROLLMENT_USER_ID;
-    if (!enrollmentToken || !enrollmentUserId) {
-      return { status: 503, body: publicError(503) };
-    }
-    if (!matchesSecret(headers["x-enrollment-token"] ?? "", enrollmentToken)) {
-      return { status: 401, body: publicError(401) };
-    }
-
-    const { deviceId, userId, identityPublicKey, algorithm } = body;
-    if (!matchesUtf8(userId, enrollmentUserId)) {
-      return { status: 403, body: publicError(403) };
-    }
-    if ((identityPublicKey === undefined) !== (algorithm === undefined)) {
+    const enrollment: EnrollmentValidation = validateEnrollmentInputs(process.env, headers, body);
+    if (!enrollment.ok) {
+      if (enrollment.status === 503) {
+        return { status: 503, body: publicErrorBody(503) };
+      }
+      if (enrollment.status === 401) {
+        return { status: 401, body: publicErrorBody(401) };
+      }
+      if (enrollment.status === 403) {
+        return { status: 403, body: publicErrorBody(403) };
+      }
       return {
         status: 400,
-        body: { statusCode: 400, error: "Bad Request", message: "Identity key fields must be supplied together" },
+        body: { statusCode: 400, error: "Bad Request", message: enrollment.message ?? "The request is invalid" },
       };
     }
 
-    const key =
-      identityPublicKey === undefined ? undefined : decodeBase64(identityPublicKey, 32);
-    if (identityPublicKey !== undefined && !key) {
-      return {
-        status: 400,
-        body: { statusCode: 400, error: "Bad Request", message: "The identity key is invalid" },
-      };
-    }
+    const { deviceId, userId, algorithm } = body;
+    const { key } = enrollment;
 
     const sessionToken = newSessionToken();
     const tokenHash = hashToken(sessionToken);
@@ -137,10 +116,10 @@ export class DeviceService {
     });
 
     if (result === "missing-user") {
-      return { status: 404, body: publicError(404) };
+      return { status: 404, body: publicErrorBody(404) };
     }
     if (result === "device-conflict") {
-      return { status: 409, body: publicError(409) };
+      return { status: 409, body: publicErrorBody(409) };
     }
 
     return {
@@ -159,10 +138,10 @@ export class DeviceService {
   async listDevices(headers: SessionHeaders, query: DevicesQuery): Promise<IdentityResult> {
     const actor = await this.auth.getAuthenticatedActor(headers);
     if (!actor) {
-      return { status: 401, body: publicError(401) };
+      return { status: 401, body: publicErrorBody(401) };
     }
     if (actor.userId !== query.userId) {
-      return { status: 403, body: publicError(403) };
+      return { status: 403, body: publicErrorBody(403) };
     }
 
     const db = this.database.db;
@@ -185,7 +164,7 @@ export class DeviceService {
   async revokeDevice(headers: SessionHeaders, params: DeviceParams): Promise<IdentityResult> {
     const actor = await this.auth.getAuthenticatedActor(headers);
     if (!actor) {
-      return { status: 401, body: publicError(401) };
+      return { status: 401, body: publicErrorBody(401) };
     }
 
     const now = new Date();
@@ -249,16 +228,16 @@ export class DeviceService {
     });
 
     if (result.kind === "unauthorized") {
-      return { status: 401, body: publicError(401) };
+      return { status: 401, body: publicErrorBody(401) };
     }
     if (result.kind === "not-found") {
-      return { status: 404, body: publicError(404) };
+      return { status: 404, body: publicErrorBody(404) };
     }
     if (result.kind === "conflict") {
-      return { status: 409, body: publicError(409) };
+      return { status: 409, body: publicErrorBody(409) };
     }
     if (result.kind === "forbidden") {
-      return { status: 403, body: publicError(403) };
+      return { status: 403, body: publicErrorBody(403) };
     }
 
     return { status: 200, body: { deviceId: result.deviceId, revokedAt: now.toISOString() } };
@@ -268,7 +247,7 @@ export class DeviceService {
   async getDevice(headers: SessionHeaders, query: DeviceQuery): Promise<IdentityResult> {
     const actor = await this.auth.getAuthenticatedActor(headers);
     if (!actor) {
-      return { status: 401, body: publicError(401) };
+      return { status: 401, body: publicErrorBody(401) };
     }
 
     const db = this.database.db;
@@ -286,7 +265,7 @@ export class DeviceService {
       .where(and(eq(devices.id, query.deviceId), isNull(devices.revokedAt)))
       .limit(1);
     if (!device) {
-      return { status: 404, body: publicError(404) };
+      return { status: 404, body: publicErrorBody(404) };
     }
 
     return {
