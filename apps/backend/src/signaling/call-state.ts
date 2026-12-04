@@ -4,6 +4,18 @@ import type { SignalingErrorCode, SignalingEventType } from "./schemas.ts";
 /** Most calls one server instance tracks at once. */
 const MAX_TRACKED_CALLS = 10_000;
 
+/**
+ * Rollout flag for the indexed call-registry prune.
+ *
+ * Startup-fixed: deploy with `false` (current behavior); flip only in tests
+ * (with restoration) or behind a measured comparison, then remove the losing
+ * path.
+ */
+export const callSweepFlags = {
+  /** Indexed call-registry prune (key-snapshot iteration). */
+  useIndexedCallPrune: false,
+};
+
 /** How long an unanswered call stays ringing before it is dropped. */
 const RINGING_TTL_MS = 60 * 1000;
 
@@ -175,10 +187,10 @@ export class CallRegistry {
 
   /** Drops calls whose lifetime has passed. */
   private prune(now: number): void {
-    for (const call of this.calls.values()) {
-      if (now - call.updatedAt > lifetimeOf(call.phase)) {
-        this.calls.delete(call.callId);
-      }
+    if (callSweepFlags.useIndexedCallPrune) {
+      pruneCallMapIndexed(this.calls, now);
+    } else {
+      pruneCallMapLinear(this.calls, now);
     }
   }
 
@@ -190,4 +202,43 @@ export class CallRegistry {
 
 function lifetimeOf(phase: CallPhase): number {
   return phase === "ringing" ? RINGING_TTL_MS : ACTIVE_TTL_MS;
+}
+
+/**
+ * Original call-registry prune: drops expired calls while iterating the live
+ * map values. Deletion only removes the currently visited call, so every call
+ * present at prune start is visited exactly once.
+ *
+ * @param calls - The tracked calls. Mutated in place.
+ * @param now - The server clock in milliseconds.
+ */
+export function pruneCallMapLinear(calls: Map<string, CallRecord>, now: number): void {
+  for (const call of calls.values()) {
+    if (now - call.updatedAt > lifetimeOf(call.phase)) {
+      calls.delete(call.callId);
+    }
+  }
+}
+
+/**
+ * Indexed alternative to the call-registry prune: iterates a snapshot of the
+ * call ids by index instead of the live map iterator. No calls are started
+ * during a prune, so the snapshot holds exactly the calls the live iteration
+ * would visit, the per-phase expiry predicate is identical, and deletions
+ * land in the same order.
+ *
+ * @param calls - The tracked calls. Mutated in place.
+ * @param now - The server clock in milliseconds.
+ */
+export function pruneCallMapIndexed(calls: Map<string, CallRecord>, now: number): void {
+  const keys = Array.from(calls.keys());
+  for (const callId of keys) {
+    if (callId === undefined) {
+      continue;
+    }
+    const call = calls.get(callId);
+    if (call !== undefined && now - call.updatedAt > lifetimeOf(call.phase)) {
+      calls.delete(call.callId);
+    }
+  }
 }
