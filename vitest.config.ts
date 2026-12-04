@@ -3,6 +3,19 @@ import { defineConfig } from "vitest/config";
 export default defineConfig({
   test: {
     passWithNoTests: true,
+    coverage: {
+      // Regression gates only: set just below the verified no-DATABASE_URL
+      // totals (lines 80.94, functions 86.7, branches 68.13, statements
+      // 80.86 — measured 2026-12-04 via `npm run test-cov`), so a green
+      // tree stays green in every environment. Runs with a real database
+      // score higher; never raise these gates without a verified full run.
+      thresholds: {
+        lines: 78,
+        functions: 84,
+        branches: 65,
+        statements: 78,
+      },
+    },
     projects: [
       {
         test: {
