@@ -402,6 +402,7 @@ export interface paths {
             parameters: {
                 query?: {
                     limit?: number;
+                    cursor?: string;
                 };
                 header?: never;
                 path?: never;

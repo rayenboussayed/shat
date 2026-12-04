@@ -26,6 +26,7 @@ export const mailboxQuerySchema = {
   type: "object",
   properties: {
     limit: { type: "integer", minimum: 1, maximum: 100, default: 50 },
+    cursor: { type: "string", minLength: 8, maxLength: 512 },
   },
   additionalProperties: false,
 } as const;
@@ -68,6 +69,8 @@ export interface MailboxCreateBody {
 /** Validated query for polling the mailbox. */
 export interface MailboxQuery {
   limit?: number;
+  /** Opaque keyset cursor from a previous poll; absent means poll from the head. */
+  cursor?: string;
 }
 
 /** Validated path parameters for acknowledging a message. */

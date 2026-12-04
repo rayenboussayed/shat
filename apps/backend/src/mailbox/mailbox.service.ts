@@ -8,6 +8,7 @@ import {
   eq,
   gt,
   isNull,
+  or,
   sql,
 } from "drizzle-orm";
 import { DatabaseService } from "../db/db.ts";
@@ -15,7 +16,7 @@ import { deliveryReceipts, mailboxMessages } from "../db/db.ts";
 import { checkConversationAccess } from "./access.ts";
 import { checkMailboxQuota } from "./quota.ts";
 import type { MailboxMessageRow } from "./view.ts";
-import { toMailboxMessageView } from "./view.ts";
+import { decodeMailboxCursor, encodeMailboxCursor, toMailboxMessageView } from "./view.ts";
 import { AuthService } from "../identity/auth.service.ts";
 import type { IdentityResult } from "../identity/schemas.ts";
 import type {
@@ -195,18 +196,47 @@ export class MailboxService {
     const limit = Math.min(Math.max(query.limit ?? 50, 1), 100);
     const db = this.database.db;
     const now = new Date();
-    const rows = await db
-      .select()
-      .from(mailboxMessages)
-      .where(
-        and(
-          eq(mailboxMessages.recipientDeviceId, actor.id),
-          eq(mailboxMessages.status, "queued"),
-          gt(mailboxMessages.expiresAt, now),
-        ),
-      )
-      .orderBy(asc(mailboxMessages.enqueuedAt))
-      .limit(limit);
+    const cursorValue = query.cursor;
+    const cursor = cursorValue === undefined ? undefined : decodeMailboxCursor(cursorValue);
+    if (cursorValue !== undefined && cursor === undefined) {
+      return {
+        status: 400,
+        body: { statusCode: 400, error: "Bad Request", message: "The cursor is invalid" },
+      };
+    }
+    const rows =
+      cursor === undefined
+        ? await db
+            .select()
+            .from(mailboxMessages)
+            .where(
+              and(
+                eq(mailboxMessages.recipientDeviceId, actor.id),
+                eq(mailboxMessages.status, "queued"),
+                gt(mailboxMessages.expiresAt, now),
+              ),
+            )
+            .orderBy(asc(mailboxMessages.enqueuedAt), asc(mailboxMessages.id))
+            .limit(limit)
+        : await db
+            .select()
+            .from(mailboxMessages)
+            .where(
+              and(
+                eq(mailboxMessages.recipientDeviceId, actor.id),
+                eq(mailboxMessages.status, "queued"),
+                gt(mailboxMessages.expiresAt, now),
+                or(
+                  gt(mailboxMessages.enqueuedAt, new Date(cursor.enqueuedAt)),
+                  and(
+                    eq(mailboxMessages.enqueuedAt, new Date(cursor.enqueuedAt)),
+                    gt(mailboxMessages.id, cursor.id),
+                  ),
+                ),
+              ),
+            )
+            .orderBy(asc(mailboxMessages.enqueuedAt), asc(mailboxMessages.id))
+            .limit(limit);
 
     // The SQL predicate above already excludes expired rows; re-checking here keeps
     // the guarantee explicit and testable when the storage layer returns stale rows.
@@ -218,6 +248,8 @@ export class MailboxService {
       return expiresAt > now.getTime();
     });
 
+    const lastRow = liveRows.length === limit ? liveRows[liveRows.length - 1] : undefined;
+
     return {
       status: 200,
       body: {
@@ -225,6 +257,7 @@ export class MailboxService {
           id: row.id,
           ...toMailboxMessageView(row),
         })),
+        nextCursor: lastRow ? encodeMailboxCursor(lastRow.enqueuedAt, lastRow.id) : null,
       },
     };
   }

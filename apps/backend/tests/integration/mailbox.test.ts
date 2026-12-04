@@ -317,4 +317,68 @@ describe("Mailbox routes", () => {
       await client.query(`DELETE FROM mailbox_messages WHERE id = $1`, [expiredId]);
     }
   });
+
+  it.skipIf(!databaseUrl)("pages the mailbox with a cursor without loss or duplication", async () => {
+    if (!client) return;
+    const pagerDeviceId = randomUUID();
+    const pagerToken = randomBytes(32).toString("base64url");
+    await client.query(`INSERT INTO devices (id, user_id, created_at, last_seen_at, revoked_at) VALUES ($1, $2, now(), now(), NULL)`, [
+      pagerDeviceId,
+      userId,
+    ]);
+    await insertSession(client, pagerDeviceId, pagerToken);
+    const submitted: string[] = [];
+    try {
+      for (let index = 0; index < 3; index += 1) {
+        const created = await app.inject({
+          method: "POST",
+          url: "/mailbox",
+          headers: { authorization: `Bearer ${actorToken}` },
+          payload: {
+            recipientDeviceId: pagerDeviceId,
+            envelope: Buffer.alloc(8, index + 1).toString("base64"),
+            expiry: new Date(Date.now() + 60_000).toISOString(),
+          },
+        });
+        expect(created.statusCode).toBe(201);
+        submitted.push(created.json<{ messageId: string }>().messageId);
+      }
+      const head = await app.inject({
+        method: "GET",
+        url: "/mailbox?limit=2",
+        headers: { authorization: `Bearer ${pagerToken}` },
+      });
+      expect(head.statusCode).toBe(200);
+      const headBody = head.json<{ messages: { id: string }[]; nextCursor: string | null }>();
+      expect(headBody.messages).toHaveLength(2);
+      const { nextCursor } = headBody;
+      expect(typeof nextCursor).toBe("string");
+      if (typeof nextCursor !== "string") throw new Error("expected a next cursor");
+      const headIds = headBody.messages.map((message) => message.id);
+
+      const tail = await app.inject({
+        method: "GET",
+        url: `/mailbox?limit=2&cursor=${encodeURIComponent(nextCursor)}`,
+        headers: { authorization: `Bearer ${pagerToken}` },
+      });
+      expect(tail.statusCode).toBe(200);
+      const tailBody = tail.json<{ messages: { id: string }[]; nextCursor: string | null }>();
+      const tailIds = tailBody.messages.map((message) => message.id);
+      expect(tailIds).toHaveLength(1);
+      expect(new Set([...headIds, ...tailIds]).size).toBe(3);
+      expect(tailBody.messages.every((message) => !headIds.includes(message.id))).toBe(true);
+      expect(tailBody.nextCursor).toBeNull();
+
+      const invalid = await app.inject({
+        method: "GET",
+        url: "/mailbox?limit=2&cursor=not-a-cursor",
+        headers: { authorization: `Bearer ${pagerToken}` },
+      });
+      expect(invalid.statusCode).toBe(400);
+    } finally {
+      await client.query(`DELETE FROM mailbox_messages WHERE recipient_device_id = $1`, [pagerDeviceId]);
+      await client.query(`DELETE FROM sessions WHERE device_id = $1`, [pagerDeviceId]);
+      await client.query(`DELETE FROM devices WHERE id = $1`, [pagerDeviceId]);
+    }
+  });
 });
