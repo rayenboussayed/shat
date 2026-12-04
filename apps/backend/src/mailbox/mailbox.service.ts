@@ -248,7 +248,9 @@ export class MailboxService {
       return expiresAt > now.getTime();
     });
 
-    const lastRow = liveRows.length === limit ? liveRows[liveRows.length - 1] : undefined;
+    // Cursor from the last fetched row, not the last live one: rows dropped by
+    // the expiry re-check above must not terminate pagination early.
+    const lastRow = rows.length === limit ? rows[rows.length - 1] : undefined;
 
     return {
       status: 200,
