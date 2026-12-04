@@ -65,8 +65,8 @@ jobs:
           unzip -q cmdline-tools.zip -d "$SDK_ROOT/cmdline-tools"
           mv "$SDK_ROOT/cmdline-tools/cmdline-tools" "$SDK_ROOT/cmdline-tools/latest"
           export PATH="$SDK_ROOT/cmdline-tools/latest/bin:$SDK_ROOT/platform-tools:$PATH"
+          sdkmanager "platforms;android-36" "build-tools;36.0.0" "platform-tools" "ndk;27.1.12297006"
           echo "y" | sdkmanager --licenses >/dev/null
-          sdkmanager "platforms;android-36" "build-tools;36.0.0" "platform-tools"
 
       - name: Build APK (fully local Gradle build, no EAS)
         working-directory: apps/mobile/android
@@ -120,7 +120,7 @@ jobs:
         working-directory: apps/mobile/ios
         run: |
           set +e
-          WORKSPACE=$(ls *.xcworkspace | head -n 1)
+          WORKSPACE=$(ls -d *.xcworkspace | head -n 1)
           SCHEME="SHAT"
           echo "Workspace: $WORKSPACE, Scheme: $SCHEME"
           ls *.xcodeproj/xcshareddata/xcschemes/ 2>&1 || echo "no shared schemes dir"

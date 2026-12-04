@@ -198,8 +198,8 @@ jobs:
           mv "$SDK_ROOT/cmdline-tools/cmdline-tools" "$SDK_ROOT/cmdline-tools/latest"
           export ANDROID_HOME="$SDK_ROOT"
           export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools:$PATH"
-          echo "y" | sdkmanager --licenses >/dev/null
           sdkmanager "platforms;android-36" "build-tools;36.0.0" "platform-tools" "ndk;27.1.12297006"
+          echo "y" | sdkmanager --licenses >/dev/null
           echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
           echo "$SDK_ROOT/platform-tools" >> "$GITHUB_PATH"
           echo "$SDK_ROOT/cmdline-tools/latest/bin" >> "$GITHUB_PATH"
@@ -210,7 +210,22 @@ jobs:
 
       - name: Build APK (fully local Gradle build, no EAS)
         working-directory: apps/mobile/android
-        run: ./gradlew :app:assembleRelease --no-daemon -Dorg.gradle.jvmargs="-Xmx2048m -XX:MaxMetaspaceSize=512m" -Dkotlin.daemon.enabled=false
+        env:
+          ANDROID_HOME: /home/runner/android-sdk
+          ANDROID_SDK_ROOT: /home/runner/android-sdk
+        run: |
+          echo "sdk.dir=$ANDROID_HOME" > local.properties
+          set +e
+          ./gradlew :app:assembleRelease --no-daemon -Dorg.gradle.jvmargs="-Xmx2048m -XX:MaxMetaspaceSize=512m" -Dkotlin.daemon.enabled=false --stacktrace > /tmp/gradle-release.log 2>&1
+          STATUS=$?
+          if [ $STATUS -ne 0 ]; then
+            MSG=$(tail -30 /tmp/gradle-release.log | head -c 3000)
+            MSG=${MSG//'%'/'%25'}
+            MSG=${MSG//$'\n'/'%0A'}
+            MSG=${MSG//$'\r'/'%0D'}
+            echo "::error::gradle release tail: $MSG"
+          fi
+          exit $STATUS
 
       - name: Attach APK to GitHub Release
         env:
