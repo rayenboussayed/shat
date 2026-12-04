@@ -94,7 +94,15 @@ jobs:
 
       - name: Build APK (fully local Gradle build, no EAS)
         working-directory: apps/mobile/android
-        run: ./gradlew :app:assembleDebug --no-daemon -Dorg.gradle.jvmargs="-Xmx2048m -XX:MaxMetaspaceSize=512m" -Dkotlin.daemon.enabled=false --stacktrace 2>&1 | tail -80 --stacktrace
+        env:
+          ANDROID_HOME: /home/runner/android-sdk
+          ANDROID_SDK_ROOT: /home/runner/android-sdk
+          ANDROID_NDK_HOME: /home/runner/android-sdk/ndk/27.1.12297006
+        run: |
+          echo "sdk.dir=$(echo $ANDROID_HOME)" > local.properties
+          echo "ndk.dir=$(echo $ANDROID_NDK_HOME)" >> local.properties
+          cat local.properties
+          ./gradlew :app:assembleDebug --no-daemon -Dorg.gradle.jvmargs="-Xmx1536m -XX:MaxMetaspaceSize=384m" -Dkotlin.daemon.enabled=false --stacktrace --stacktrace
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
