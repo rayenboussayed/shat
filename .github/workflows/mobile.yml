@@ -76,7 +76,7 @@ jobs:
         run: |
           echo "sdk.dir=$ANDROID_HOME" > local.properties
           cat local.properties
-          ./gradlew :app:assembleDebug --no-daemon -Dorg.gradle.jvmargs="-Xmx1536m -XX:MaxMetaspaceSize=384m"
+          ./gradlew :app:assembleDebug --no-daemon -Dorg.gradle.java.home="$JAVA_HOME" -Dorg.gradle.jvmargs="-Xmx1536m -XX:MaxMetaspaceSize=384m"
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
