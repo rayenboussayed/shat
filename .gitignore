@@ -12,10 +12,11 @@ apps/mobile/.expo/
 test-results/
 playwright-report/
 
-# Signing credentials and native artifacts (never commit)
+# Signing credentials and native artifacts (never commit release keys)
 credentials.json
 *.jks
 *.keystore
+!apps/mobile/android/app/debug.keystore
 *.p12
 *.mobileprovision
 *.p8
