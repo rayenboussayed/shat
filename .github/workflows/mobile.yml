@@ -1,18 +1,18 @@
-# SHAT mobile build (local EAS, no cloud).
+# SHAT mobile build (fully local, no Expo cloud / no EAS).
 #
-# Builds the Expo/React Native Android app with EAS in local mode (--local),
-# so no build runs on Expo's cloud. Provisions the Android SDK with sdkmanager
-# directly (the android-actions/setup-android action did not provision API 36
-# reliably in this repo's runs). The profile `e2e-test` builds an unsigned APK
-# with `withoutCredentials: true` (see apps/mobile/eas.json).
+# Builds the Expo/React Native Android app without any Expo service:
+#   - no `eas` commands (no eas build / submit / update)
+#   - no expo/expo-github-action
+#   - no EXPO_TOKEN
+#   - the JS bundle is made locally by Metro during `assembleDebug`/`assembleRelease`
+#   - `expo-updates` is disabled in app.json (updates.enabled = false)
 #
-# Requirements:
-#   - Secret EXPO_TOKEN (Expo account token) for the EAS CLI to read project
-#     config. Without it the job fails fast.
-#   - Runner: ubuntu-latest (Android only; iOS needs macOS and is out of scope).
+# Android project is generated on the runner with `expo prebuild` (Continuous
+# Native Generation), then compiled with Gradle. No `android/` directory is
+# committed; it is generated fresh each run.
 #
-# Native mobile builds are intentionally NOT part of the main CI verify job
-# because they need the Android toolchain; this workflow isolates them.
+# Requirements (secrets): none for debug builds. For release builds, set
+# KEYSTORE_BASE64, KEYSTORE_PASSWORD, KEY_PASSWORD.
 
 name: Mobile
 
@@ -31,11 +31,9 @@ concurrency:
 
 jobs:
   android-local:
-    name: Android (EAS local, no cloud)
+    name: Android (fully local Gradle build, no EAS)
     runs-on: ubuntu-latest
     timeout-minutes: 45
-    env:
-      EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
     steps:
       - name: Set up JDK 17
         uses: actions/setup-java@v4
@@ -56,14 +54,7 @@ jobs:
       - name: Install dependencies (frozen lockfile)
         run: npm ci
 
-      - name: Verify Expo token is present
-        run: |
-          if [ -z "$EXPO_TOKEN" ]; then
-            echo "EXPO_TOKEN secret is required for EAS local builds." >&2
-            exit 1
-          fi
-
-      - name: Provision Android SDK (API 36, build-tools 36.0.0)
+      - name: Provision Android SDK (API 36, build-tools 36.0.0, NDK 27.1.12297006)
         run: |
           set -e
           SDK_ROOT="$HOME/android-sdk"
@@ -80,15 +71,51 @@ jobs:
           echo "$SDK_ROOT/platform-tools" >> "$GITHUB_PATH"
           echo "$SDK_ROOT/cmdline-tools/latest/bin" >> "$GITHUB_PATH"
 
-      - name: EAS local Android build (no cloud)
+      - name: Prebuild Android (Continuous Native Generation)
         working-directory: apps/mobile
-        env:
-          ANDROID_HOME: ${{ env.ANDROID_HOME }}
-        run: npx --yes eas-cli@latest build --local --platform android --profile e2e-test --non-interactive
+        run: npx expo prebuild --platform android --clean
+
+      - name: Build APK (fully local Gradle build, no EAS)
+        working-directory: apps/mobile/android
+        run: ./gradlew :app:assembleDebug --no-daemon
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
           name: shat-mobile-android
-          path: apps/mobile/**/*.apk
+          path: apps/mobile/android/app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
+
+  ios-local:
+    name: iOS (local build, no EAS, simulator)
+    runs-on: macos-latest
+    timeout-minutes: 45
+    steps:
+      - name: Set up Node.js 26.13.1
+        uses: actions/setup-node@cdca7365b2dadb8aad0a33bc7601856ffabcc48e # v4.3.0
+        with:
+          node-version: '26.13.1'
+
+      - name: Checkout
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+
+      - name: Install dependencies (frozen lockfile)
+        run: npm ci
+
+      - name: Prebuild iOS (Continuous Native Generation)
+        working-directory: apps/mobile
+        run: npx expo prebuild --platform ios --clean
+
+      - name: Build iOS (simulator, no signing, no EAS)
+        working-directory: apps/mobile/ios
+        run: |
+          set -e
+          WORKSPACE=$(ls *.xcworkspace | head -n 1)
+          SCHEME=$(ls *.xcodeproj/xcshareddata/xcschemes/*.xcscheme 2>/dev/null | head -n 1 | xargs -I{} basename {} .xcscheme)
+          if [ -z "$SCHEME" ]; then
+            SCHEME="SHAT"
+          fi
+          echo "Workspace: $WORKSPACE, Scheme: $SCHEME"
+          xcodebuild -workspace "$WORKSPACE" -scheme "$SCHEME" -sdk iphonesimulator -configuration Debug build CODE_SIGNING_ALLOWED=NO

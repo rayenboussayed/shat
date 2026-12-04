@@ -167,8 +167,6 @@ jobs:
     timeout-minutes: 45
     permissions:
       contents: write
-    env:
-      EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
     steps:
       - name: Set up JDK 17
         uses: actions/setup-java@v4
@@ -189,14 +187,7 @@ jobs:
       - name: Install dependencies (frozen lockfile)
         run: npm ci
 
-      - name: Verify Expo token is present
-        run: |
-          if [ -z "$EXPO_TOKEN" ]; then
-            echo "EXPO_TOKEN secret is required for EAS local builds." >&2
-            exit 1
-          fi
-
-      - name: Provision Android SDK (API 36, build-tools 36.0.0)
+      - name: Provision Android SDK (API 36, build-tools 36.0.0, NDK 27.1.12297006)
         run: |
           set -e
           SDK_ROOT="$HOME/android-sdk"
@@ -213,17 +204,19 @@ jobs:
           echo "$SDK_ROOT/platform-tools" >> "$GITHUB_PATH"
           echo "$SDK_ROOT/cmdline-tools/latest/bin" >> "$GITHUB_PATH"
 
-      - name: EAS local Android build (no cloud)
+      - name: Prebuild Android (Continuous Native Generation)
         working-directory: apps/mobile
-        env:
-          ANDROID_HOME: ${{ env.ANDROID_HOME }}
-        run: npx --yes eas-cli@latest build --local --platform android --profile e2e-test --non-interactive
+        run: npx expo prebuild --platform android --clean
+
+      - name: Build APK (fully local Gradle build, no EAS)
+        working-directory: apps/mobile/android
+        run: ./gradlew :app:assembleRelease --no-daemon
 
       - name: Attach APK to GitHub Release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          APK=$(ls apps/mobile/**/*.apk | head -n 1)
+          APK=$(ls apps/mobile/android/app/build/outputs/apk/release/*.apk | head -n 1)
           if [ -z "$APK" ]; then
             echo "No APK produced." >&2
             exit 1
