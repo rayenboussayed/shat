@@ -68,15 +68,12 @@ jobs:
           echo "y" | sdkmanager --licenses >/dev/null
           sdkmanager "platforms;android-36" "build-tools;36.0.0" "platform-tools"
 
-      - name: Build APK (fully local Gradle build, no EAS)
-        working-directory: apps/mobile/android
+      - name: Build APK (expo run:android, no device)
+        working-directory: apps/mobile
         env:
           ANDROID_HOME: /home/runner/android-sdk
           ANDROID_SDK_ROOT: /home/runner/android-sdk
-        run: |
-          echo "sdk.dir=$ANDROID_HOME" > local.properties
-          cat local.properties
-          ./gradlew :app:assembleDebug --no-daemon -Dorg.gradle.java.home="$JAVA_HOME" -Dorg.gradle.jvmargs="-Xmx1536m -XX:MaxMetaspaceSize=384m"
+        run: npx expo run:android --no-install --variant debug 2>&1 | tail -30
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
