@@ -1,14 +1,17 @@
 # SHAT mobile build (local EAS, no cloud).
 #
 # Builds the Expo/React Native Android app with EAS in local mode (--local),
-# so no build runs on Expo's cloud. The runner needs JDK 17, Android SDK 36
-# and build-tools 36.0.0; the profile `e2e-test` builds an unsigned APK with
-# `withoutCredentials: true` (see apps/mobile/eas.json).
+# so no build runs on Expo's cloud. Uses mingc/android-build-box as the job
+# container because it ships a stable, maintained Android toolchain (JDK 8/11/
+# 17/21, Android SDK 28-36, build-tools up to 36.1.0, Node, React Native) —
+# the previous ubuntu + android-actions/setup-android approach failed to
+# provision SDK 36 reliably.
 #
 # Requirements:
 #   - Secret EXPO_TOKEN (Expo account token) for the EAS CLI to read project
 #     config. Without it the job fails fast.
-#   - Runner: ubuntu-latest (Android only; iOS needs macOS and is out of scope).
+#   - Runner: ubuntu-latest with the mingc/android-build-box container.
+#     (Android only; iOS needs macOS and is out of scope.)
 #
 # Native mobile builds are intentionally NOT part of the main CI verify job
 # because they need the Android toolchain; this workflow isolates them.
@@ -33,30 +36,26 @@ jobs:
     name: Android (EAS local, no cloud)
     runs-on: ubuntu-latest
     timeout-minutes: 45
+    container:
+      image: mingc/android-build-box:latest
     env:
       EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
     steps:
-      - name: Checkout
-        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
-        with:
-          persist-credentials: false
-
-      - name: Set up JDK 17
-        uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: '17'
-
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
-        with:
-          api-level: 36
-          build-tools: 36.0.0
+      - name: Activate Java 17
+        run: |
+          . ~/.bash_profile
+          jenv global 17
+          java -version
 
       - name: Set up Node.js 26.13.1
         uses: actions/setup-node@cdca7365b2dadb8aad0a33bc7601856ffabcc48e # v4.3.0
         with:
           node-version: '26.13.1'
+
+      - name: Checkout
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
 
       - name: Install dependencies (frozen lockfile)
         run: npm ci
