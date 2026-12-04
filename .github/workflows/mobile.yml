@@ -1,17 +1,15 @@
 # SHAT mobile build (local EAS, no cloud).
 #
 # Builds the Expo/React Native Android app with EAS in local mode (--local),
-# so no build runs on Expo's cloud. Uses mingc/android-build-box as the job
-# container because it ships a stable, maintained Android toolchain (JDK 8/11/
-# 17/21, Android SDK 28-36, build-tools up to 36.1.0, Node, React Native) —
-# the previous ubuntu + android-actions/setup-android approach failed to
-# provision SDK 36 reliably.
+# so no build runs on Expo's cloud. Provisions the Android SDK with sdkmanager
+# directly (the android-actions/setup-android action did not provision API 36
+# reliably in this repo's runs). The profile `e2e-test` builds an unsigned APK
+# with `withoutCredentials: true` (see apps/mobile/eas.json).
 #
 # Requirements:
 #   - Secret EXPO_TOKEN (Expo account token) for the EAS CLI to read project
 #     config. Without it the job fails fast.
-#   - Runner: ubuntu-latest with the mingc/android-build-box container.
-#     (Android only; iOS needs macOS and is out of scope.)
+#   - Runner: ubuntu-latest (Android only; iOS needs macOS and is out of scope).
 #
 # Native mobile builds are intentionally NOT part of the main CI verify job
 # because they need the Android toolchain; this workflow isolates them.
@@ -36,16 +34,14 @@ jobs:
     name: Android (EAS local, no cloud)
     runs-on: ubuntu-latest
     timeout-minutes: 45
-    container:
-      image: mingc/android-build-box:latest
     env:
       EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
     steps:
-      - name: Activate Java 17
-        run: |
-          . ~/.bash_profile
-          jenv global 17
-          java -version
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
 
       - name: Set up Node.js 26.13.1
         uses: actions/setup-node@cdca7365b2dadb8aad0a33bc7601856ffabcc48e # v4.3.0
@@ -67,8 +63,27 @@ jobs:
             exit 1
           fi
 
+      - name: Provision Android SDK (API 36, build-tools 36.0.0)
+        run: |
+          set -e
+          SDK_ROOT="$HOME/android-sdk"
+          mkdir -p "$SDK_ROOT/cmdline-tools"
+          cd /tmp
+          curl -fsSL -o cmdline-tools.zip https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip
+          unzip -q cmdline-tools.zip -d "$SDK_ROOT/cmdline-tools"
+          mv "$SDK_ROOT/cmdline-tools/cmdline-tools" "$SDK_ROOT/cmdline-tools/latest"
+          export ANDROID_HOME="$SDK_ROOT"
+          export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools:$PATH"
+          echo "y" | sdkmanager --licenses >/dev/null
+          sdkmanager "platforms;android-36" "build-tools;36.0.0" "platform-tools" "ndk;27.1.12297006"
+          echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
+          echo "$SDK_ROOT/platform-tools" >> "$GITHUB_PATH"
+          echo "$SDK_ROOT/cmdline-tools/latest/bin" >> "$GITHUB_PATH"
+
       - name: EAS local Android build (no cloud)
         working-directory: apps/mobile
+        env:
+          ANDROID_HOME: ${{ env.ANDROID_HOME }}
         run: npx --yes eas-cli@latest build --local --platform android --profile e2e-test --non-interactive
 
       - name: Upload APK artifact
