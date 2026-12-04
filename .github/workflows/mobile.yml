@@ -100,10 +100,15 @@ jobs:
           ANDROID_NDK_HOME: /home/runner/android-sdk/ndk/27.1.12297006
         run: |
           echo "sdk.dir=$ANDROID_HOME" > local.properties
-          cat local.properties
-          echo "=== NDK dir ==="
-          ls "$ANDROID_HOME/ndk/" 2>&1 || true
-          ./gradlew :app:assembleDebug --no-daemon -Dorg.gradle.jvmargs="-Xmx1536m -XX:MaxMetaspaceSize=384m" -Dkotlin.daemon.enabled=false --stacktrace --stacktrace
+          ./gradlew :app:assembleDebug --no-daemon -Dorg.gradle.jvmargs="-Xmx1536m -XX:MaxMetaspaceSize=384m" -Dkotlin.daemon.enabled=false --stacktrace 2>&1 | tee /tmp/build.log
+          STATUS=${PIPESTATUS[0]}
+          if [ $STATUS -ne 0 ]; then
+            echo "## Build failed (exit $STATUS)" >> $GITHUB_STEP_SUMMARY
+            echo '```' >> $GITHUB_STEP_SUMMARY
+            tail -60 /tmp/build.log >> $GITHUB_STEP_SUMMARY
+            echo '```' >> $GITHUB_STEP_SUMMARY
+          fi
+          exit $STATUS --stacktrace
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
