@@ -92,6 +92,9 @@ the `v1.0.0` GitHub Release.
 - **P13 — 2026-11-22** (`3ad1431`): Multi-stage non-root Dockerfiles and
   dev/prod Compose with real smoke verification; image sizes backend 328 MB,
   web 106 MB, dashboard 106 MB.
+- **P14 — 2026-11-22**: Hardened PR and release workflows, final architecture
+  and runbook, accurate ADR index and the crypto-facade ADR. No app code
+  changed.
 
 ## Accepted findings and caveats
 

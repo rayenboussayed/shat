@@ -15,14 +15,20 @@ verified here (see "Unverified" below).
 Build phase P0–P13 complete; P14 adds hardened CI and final documentation.
 See `CHANGELOG.md` for one entry per subtask. All quality gates (`npm run check`,
 `npm run test-cov`, `npm run build`, Compose config validation) exit 0 locally.
-`npm audit --omit=dev` is red with three moderate upstream `expo` advisories,
-accepted by the user with no override added. `npm audit fix` (no overrides, no
-audit-level change) made no lockfile changes: the project already pins undici
-8.13.1 and brace-expansion 5.0.13. The backend runtime now uses
-`node:26.13.1-alpine3.24` with npm removed from the final image (build-time
-only), so npm-bundled advisories no longer ship. A Trivy 0.76.2 scan of the
-images reports 0 HIGH and 0 CRITICAL findings; the web and dashboard SPAs also
-scan clean after `apk upgrade`. No override or floating base tag was added.
+`npm audit --omit=dev` is red with three moderate upstream `expo` advisories
+(the minimatch transitive dependency of `@expo/fingerprint`), accepted by the
+user with no override added; clearing them requires `npm audit fix --force`,
+which downgrades `expo` to 52.0.49 and is a breaking change. A non-forced
+`npm audit fix` did change the lockfile (cross-spawn, engine.io and ws patch
+bumps) and reduced the previously reported ws/node-forge/minimatch findings;
+the project already pins undici 8.13.1 and brace-expansion 5.0.13. The backend
+runtime now uses `node:26.13.1-alpine3.24` with npm removed from the final
+image (build-time only), so npm-bundled advisories no longer ship. A Trivy
+0.76.2 scan reports 0 HIGH and 0 CRITICAL findings for the web and dashboard
+images (clean after `apk upgrade`); the backend image still reports HIGH
+findings from the npm CLI bundled into the pinned Node base image and from
+unfixed Debian base packages, which is documented in `CHANGELOG.md`. No
+override or floating base tag was added.
 
 ## Stack
 
