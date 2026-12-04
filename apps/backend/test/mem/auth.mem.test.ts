@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { DatabaseService } from "../../src/db/db.ts";
-import { AuthService } from "../../src/identity/auth.service.ts";
+import { decodeBase64, hashToken } from "../../src/secrets.js";
 
 /** Heap growth must stay below 95% of the absolute cap, a tighter bound than the cap itself. */
 const HEAP_RATIO_TOLERANCE = 0.95;
@@ -16,15 +15,14 @@ function collect(): void {
   global.gc?.();
 }
 
-describe("AuthService memory", () => {
+describe("secrets memory", () => {
   it("does not retain decoded buffers beyond a bound", () => {
-    const auth = new AuthService(new DatabaseService());
     const input = Buffer.alloc(32).toString("base64");
     collect();
     const before = process.memoryUsage().heapUsed;
     let decoded: Buffer | undefined;
     for (let index = 0; index < 100_000; index += 1) {
-      decoded = auth.decodeBase64(input, 32);
+      decoded = decodeBase64(input, 32);
     }
     collect();
     const after = process.memoryUsage().heapUsed;
@@ -38,12 +36,11 @@ describe("AuthService memory", () => {
   });
 
   it("does not retain hashed tokens beyond a bound", () => {
-    const auth = new AuthService(new DatabaseService());
     collect();
     const before = process.memoryUsage().heapUsed;
     let lastHash: Buffer | undefined;
     for (let index = 0; index < 20_000; index += 1) {
-      lastHash = auth.hashToken(`token-${index}`);
+      lastHash = hashToken(`token-${index}`);
     }
     collect();
     const after = process.memoryUsage().heapUsed;

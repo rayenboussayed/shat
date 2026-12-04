@@ -17,6 +17,13 @@ import {
   users,
 } from "../db/db.ts";
 import { AuthService } from "./auth.service.ts";
+import {
+  decodeBase64,
+  hashToken,
+  matchesSecret,
+  matchesUtf8,
+  newSessionToken,
+} from "../secrets.ts";
 import type {
   DeviceBody,
   DevicesQuery,
@@ -53,12 +60,12 @@ export class DeviceService {
     if (!enrollmentToken || !enrollmentUserId) {
       return { status: 503, body: publicError(503) };
     }
-    if (!this.auth.matchesSecret(headers["x-enrollment-token"] ?? "", enrollmentToken)) {
+    if (!matchesSecret(headers["x-enrollment-token"] ?? "", enrollmentToken)) {
       return { status: 401, body: publicError(401) };
     }
 
     const { deviceId, userId, identityPublicKey, algorithm } = body;
-    if (!this.auth.matchesUtf8(userId, enrollmentUserId)) {
+    if (!matchesUtf8(userId, enrollmentUserId)) {
       return { status: 403, body: publicError(403) };
     }
     if ((identityPublicKey === undefined) !== (algorithm === undefined)) {
@@ -69,7 +76,7 @@ export class DeviceService {
     }
 
     const key =
-      identityPublicKey === undefined ? undefined : this.auth.decodeBase64(identityPublicKey, 32);
+      identityPublicKey === undefined ? undefined : decodeBase64(identityPublicKey, 32);
     if (identityPublicKey !== undefined && !key) {
       return {
         status: 400,
@@ -77,8 +84,8 @@ export class DeviceService {
       };
     }
 
-    const sessionToken = this.auth.newSessionToken();
-    const tokenHash = this.auth.hashToken(sessionToken);
+    const sessionToken = newSessionToken();
+    const tokenHash = hashToken(sessionToken);
     const now = new Date();
     const expiresAt = new Date(now.getTime() + sessionDurationMs);
     const db = this.database.db;

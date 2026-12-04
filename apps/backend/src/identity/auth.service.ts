@@ -1,29 +1,18 @@
 import { Injectable } from "@nestjs/common";
-import { randomBytes } from "node:crypto";
 import { and, eq, gt, isNull } from "drizzle-orm";
 import { DatabaseService } from "../db/db.ts";
 import {
   devices,
   sessions,
 } from "../db/db.ts";
-import { decodeCanonicalBase64, digestsEqual, sha256 } from "../encoding.ts";
+import { digestsEqual } from "../encoding.ts";
+import { hashToken } from "../secrets.ts";
 import type { SessionHeaders, Actor } from "./schemas.ts";
 
-/** Handles session token extraction, hashing and constant-time comparison. */
+/** Resolves authenticated actors and active devices from session headers. */
 @Injectable()
 export class AuthService {
   constructor(private readonly database: DatabaseService) {}
-
-
-  /** Generates a fresh session token. */
-  newSessionToken(): string {
-    return randomBytes(32).toString("base64url");
-  }
-
-  /** Hashes a session or enrollment secret with SHA-256. */
-  hashToken(token: string): Buffer {
-    return sha256(Buffer.from(token, "utf8"));
-  }
 
   /** Extracts a session token from headers, rejecting mixed or oversized inputs. */
   getSessionToken(headers: SessionHeaders): string | undefined {
@@ -50,7 +39,7 @@ export class AuthService {
       return undefined;
     }
 
-    const tokenHash = this.hashToken(token);
+    const tokenHash = hashToken(token);
     const db = this.database.db;
     const [session] = await db
       .select({
@@ -80,26 +69,6 @@ export class AuthService {
     }
 
     return { id: session.id, userId: session.userId, sessionId: session.sessionId, tokenHash };
-  }
-
-  /** Compares an enrollment secret in constant time via its SHA-256 digest. */
-  matchesSecret(candidate: string, expected: string): boolean {
-    const candidateHash = this.hashToken(candidate);
-    const expectedHash = this.hashToken(expected);
-    return digestsEqual(candidateHash, expectedHash);
-  }
-
-  /** Compares two UTF-8 strings in constant time, including a length check. */
-  matchesUtf8(candidate: string, expected: string): boolean {
-    const candidateBytes = Buffer.from(candidate, "utf8");
-    const expectedBytes = Buffer.from(expected, "utf8");
-    return digestsEqual(candidateBytes, expectedBytes);
-  }
-
-  /** Decodes canonical base64 with an exact byte length. */
-  decodeBase64(value: string, expectedByteLength: number): Buffer | undefined {
-    const decoded = decodeCanonicalBase64(value, expectedByteLength);
-    return decoded?.length === expectedByteLength ? decoded : undefined;
   }
 
   /** Looks up an active (non-revoked) device. */

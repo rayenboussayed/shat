@@ -6,7 +6,7 @@ import {
 } from "@nestjs/common";
 import type { CanActivate, ExecutionContext } from "@nestjs/common";
 import type { FastifyRequest } from "fastify";
-import { AuthService } from "../identity/auth.service.ts";
+import { matchesUtf8 } from "../secrets.ts";
 import { ADMIN_CONFIG } from "./admin.config.ts";
 import type { AdminConfig } from "./admin.config.ts";
 
@@ -19,10 +19,7 @@ const ADMIN_TOKEN_HEADER = "x-admin-token";
  */
 @Injectable()
 export class AdminGuard implements CanActivate {
-  constructor(
-    @Inject(ADMIN_CONFIG) private readonly config: AdminConfig,
-    private readonly auth: AuthService,
-  ) {}
+  constructor(@Inject(ADMIN_CONFIG) private readonly config: AdminConfig) {}
 
   /** Allows the request only when the admin token matches in constant time. */
   canActivate(context: ExecutionContext): boolean {
@@ -32,7 +29,7 @@ export class AdminGuard implements CanActivate {
     }
     const request = context.switchToHttp().getRequest<FastifyRequest>();
     const presented = request.headers[ADMIN_TOKEN_HEADER];
-    if (typeof presented !== "string" || !this.auth.matchesUtf8(presented, expected)) {
+    if (typeof presented !== "string" || !matchesUtf8(presented, expected)) {
       throw new UnauthorizedException("Authentication is required");
     }
     return true;

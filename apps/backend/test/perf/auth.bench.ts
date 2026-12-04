@@ -1,10 +1,11 @@
 import { describe, expect, test } from "vitest";
 
-import { DatabaseService } from "../../src/db/db.ts";
-import { AuthService } from "../../src/identity/auth.service.ts";
 import { sha256 } from "../../src/encoding.ts";
+import { decodeBase64, hashToken, newSessionToken } from "../../src/secrets.js";
 
-/** Directory holding the committed per-benchmark baseline artifacts. */
+// Bench labels keep the historical AuthService.* names: results are compared
+// against committed baselines keyed by those names, while the measured
+// functions now live in secrets.ts with identical bodies.
 const BASELINE_DIR = "./apps/backend/test/perf/baselines";
 
 /** Minimum current/baseline throughput ratio: a slowdown over 5% fails. */
@@ -41,8 +42,6 @@ function regressionBench(
   });
 }
 
-const auth = new AuthService(new DatabaseService());
-
 let lastDecoded: Buffer | undefined;
 let lastHashed: Buffer | undefined;
 let lastToken: string | undefined;
@@ -54,7 +53,7 @@ describe("AuthService.decodeBase64", () => {
       `decode ${size} bytes`,
       `decode-${size}`,
       () => {
-        lastDecoded = auth.decodeBase64(input, size);
+        lastDecoded = decodeBase64(input, size);
       },
       () => {
         expect(lastDecoded?.byteLength).toBe(size);
@@ -70,7 +69,7 @@ describe("AuthService.hashToken", () => {
       `hash ${size}-char token`,
       `hash-${size}`,
       () => {
-        lastHashed = auth.hashToken(input);
+        lastHashed = hashToken(input);
       },
       () => {
         expect(lastHashed?.byteLength).toBe(32);
@@ -87,7 +86,7 @@ describe("large decode and digest", () => {
     "decode and digest 512 KiB",
     "decode-digest-512kib",
     () => {
-      lastDecoded = auth.decodeBase64(input, size);
+      lastDecoded = decodeBase64(input, size);
       lastHashed = sha256(lastDecoded ?? Buffer.alloc(0));
     },
     () => {
@@ -102,7 +101,7 @@ describe("AuthService.newSessionToken", () => {
     "generate session token",
     "session-token",
     () => {
-      lastToken = auth.newSessionToken();
+      lastToken = newSessionToken();
     },
     () => {
       expect(lastToken).toMatch(/^[A-Za-z0-9_-]{43}$/);

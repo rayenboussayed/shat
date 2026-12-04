@@ -5,6 +5,7 @@ import {
   UnauthorizedException,
 } from "@nestjs/common";
 import { AuthService } from "../identity/auth.service.ts";
+import { matchesUtf8 } from "../secrets.ts";
 import type { SessionHeaders } from "../identity/schemas.ts";
 import {
   TURN_CREDENTIAL_TTL_SECONDS,
@@ -72,6 +73,6 @@ export class TurnService {
     if (remaining <= 0 || remaining > TURN_CREDENTIAL_TTL_SECONDS) {
       return false;
     }
-    return this.auth.matchesUtf8(password, signTurnUsername(secret, username));
+    return matchesUtf8(password, signTurnUsername(secret, username));
   }
 }

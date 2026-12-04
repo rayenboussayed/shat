@@ -8,6 +8,7 @@ import { buildApp } from "../../src/app.js";
 import { AppModule } from "../../src/app.module.js";
 import { DatabaseService } from "../../src/db/db.js";
 import { AuthService } from "../../src/identity/auth.service.js";
+import { decodeBase64, matchesSecret, matchesUtf8 } from "../../src/secrets.js";
 
 const validToken = randomBytes(32).toString("base64url");
 const enrollmentToken = randomBytes(32).toString("base64url");
@@ -229,11 +230,10 @@ describe("Security corpus (SHAT §19.2, no database)", () => {
   });
 
   it("compares secrets in constant time without throwing", () => {
-    const auth = new AuthService(new DatabaseService());
-    expect(auth.matchesSecret("short", "a-much-longer-secret")).toBe(false);
-    expect(auth.matchesUtf8("abc", "def")).toBe(false);
-    expect(auth.matchesUtf8("abc", "abcd")).toBe(false);
-    expect(auth.matchesSecret("x".repeat(10), "y".repeat(10))).toBe(false);
+    expect(matchesSecret("short", "a-much-longer-secret")).toBe(false);
+    expect(matchesUtf8("abc", "def")).toBe(false);
+    expect(matchesUtf8("abc", "abcd")).toBe(false);
+    expect(matchesSecret("x".repeat(10), "y".repeat(10))).toBe(false);
   });
 
   it("rejects oversized and malformed session tokens cleanly", () => {
@@ -244,10 +244,9 @@ describe("Security corpus (SHAT §19.2, no database)", () => {
   });
 
   it("decodes base64 only at the exact byte length", () => {
-    const auth = new AuthService(new DatabaseService());
-    expect(auth.decodeBase64(Buffer.alloc(31).toString("base64"), 32)).toBeUndefined();
-    expect(auth.decodeBase64(Buffer.alloc(32).toString("base64"), 32)).toBeDefined();
-    expect(auth.decodeBase64(Buffer.alloc(63).toString("base64"), 64)).toBeUndefined();
-    expect(auth.decodeBase64(Buffer.alloc(64).toString("base64"), 64)).toBeDefined();
+    expect(decodeBase64(Buffer.alloc(31).toString("base64"), 32)).toBeUndefined();
+    expect(decodeBase64(Buffer.alloc(32).toString("base64"), 32)).toBeDefined();
+    expect(decodeBase64(Buffer.alloc(63).toString("base64"), 64)).toBeUndefined();
+    expect(decodeBase64(Buffer.alloc(64).toString("base64"), 64)).toBeDefined();
   });
 });

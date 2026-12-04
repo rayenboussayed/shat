@@ -19,6 +19,7 @@ import {
   signedPrekeys,
 } from "../db/db.ts";
 import { AuthService } from "./auth.service.ts";
+import { decodeBase64 } from "../secrets.ts";
 import type {
   ClaimedPrekey,
   DeviceQuery,
@@ -55,8 +56,8 @@ export class PrekeyService {
       return { status: 401, body: publicError(401) };
     }
 
-    const publicKey = this.auth.decodeBase64(body.publicKey, 32);
-    const signature = this.auth.decodeBase64(body.signature, 64);
+    const publicKey = decodeBase64(body.publicKey, 32);
+    const signature = decodeBase64(body.signature, 64);
     const expiresAt = new Date(body.expiresAt);
     if (!publicKey || !signature || expiresAt <= new Date()) {
       return {
@@ -130,7 +131,7 @@ export class PrekeyService {
 
     const prekeys: { keyId: number; publicKey: Buffer }[] = [];
     for (const prekey of body.prekeys) {
-      const publicKey = this.auth.decodeBase64(prekey.publicKey, 32);
+      const publicKey = decodeBase64(prekey.publicKey, 32);
       if (!publicKey) {
         return {
           status: 400,
