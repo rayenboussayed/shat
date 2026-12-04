@@ -1,3 +1,4 @@
+/* eslint-disable no-restricted-syntax -- S5a freeze: existing createElement call sites stay; JSX enforced for new files only. */
 import { createElement, useEffect, useState } from "react";
 import { api } from "../lib/api.ts";
 

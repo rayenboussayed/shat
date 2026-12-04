@@ -1,3 +1,4 @@
+/* eslint-disable no-restricted-syntax -- S5a freeze: existing createElement call sites stay; JSX enforced for new files only. */
 import { createElement } from "react";
 import { createFileRoute } from "@tanstack/react-router";
 import { ConversationList } from "../components/ConversationList.tsx";

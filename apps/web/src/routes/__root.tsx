@@ -1,3 +1,4 @@
+/* eslint-disable no-restricted-syntax -- S5a freeze: existing createElement call sites stay; JSX enforced for new files only. */
 import { createElement, Fragment } from "react";
 import { createRootRoute, Outlet } from "@tanstack/react-router";
 import * as stylex from "@stylexjs/stylex";

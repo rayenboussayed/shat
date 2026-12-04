@@ -1,3 +1,4 @@
+/* eslint-disable no-restricted-syntax -- S5a freeze: existing createElement call sites stay; JSX enforced for new files only. */
 import { StrictMode } from "react";
 import { createElement } from "react";
 import { createRoot } from "react-dom/client";
