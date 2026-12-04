@@ -77,7 +77,19 @@ jobs:
 
       - name: Build APK (fully local Gradle build, no EAS)
         working-directory: apps/mobile/android
-        run: ./gradlew :app:assembleDebug --no-daemon -Dorg.gradle.jvmargs="-Xmx2048m -XX:MaxMetaspaceSize=512m" -Dkotlin.daemon.enabled=false
+        run: |
+          set +e
+          ./gradlew :app:assembleDebug --no-daemon -Dorg.gradle.jvmargs="-Xmx2048m -XX:MaxMetaspaceSize=512m" -Dkotlin.daemon.enabled=false --stacktrace 2>&1 | tee /tmp/gradle-build.log
+          echo "EXIT_CODE=\${PIPESTATUS[0]}" >> /tmp/gradle-build.log
+          exit \${PIPESTATUS[0]}
+
+      - name: Upload build log on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-build-log
+          path: /tmp/gradle-build.log
+          if-no-files-found: ignore
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
