@@ -68,21 +68,14 @@ jobs:
           echo "y" | sdkmanager --licenses >/dev/null
           sdkmanager "platforms;android-36" "build-tools;36.0.0" "platform-tools"
 
-      - name: Prebuild Android (Continuous Native Generation)
-        working-directory: apps/mobile
-        run: npx expo prebuild --platform android --clean
-
       - name: Build APK (fully local Gradle build, no EAS)
         working-directory: apps/mobile/android
         env:
           ANDROID_HOME: /home/runner/android-sdk
           ANDROID_SDK_ROOT: /home/runner/android-sdk
         run: |
-          echo "=== local.properties ==="
-          cat local.properties 2>/dev/null || echo "MISSING"
-          echo "=== ANDROID_HOME ==="
-          echo "$ANDROID_HOME"
-          echo "=== gradle build ==="
+          echo "sdk.dir=$ANDROID_HOME" > local.properties
+          cat local.properties
           ./gradlew :app:assembleDebug --no-daemon -Dorg.gradle.jvmargs="-Xmx1536m -XX:MaxMetaspaceSize=384m"
 
       - name: Upload APK artifact

@@ -7,7 +7,6 @@ coverage/
 *.tsbuildinfo
 .husky/_/
 var/
-apps/mobile/android/
 apps/mobile/ios/
 apps/mobile/.expo/
 test-results/
