@@ -79,11 +79,11 @@ jobs:
           ./gradlew :app:assembleDebug --no-daemon -Dorg.gradle.jvmargs="-Xmx1536m -XX:MaxMetaspaceSize=384m" --stacktrace > /tmp/gradle.log 2>&1
           STATUS=$?
           if [ $STATUS -ne 0 ]; then
-            MSG=$(tail -30 /tmp/gradle.log | head -c 3000)
+            MSG=$(grep -E "^(FAILURE|What went wrong|Execution failed|> Task .* FAILED|Caused by:)" -A 8 /tmp/gradle.log | head -c 3000)
             MSG=${MSG//'%'/'%25'}
             MSG=${MSG//$'\n'/'%0A'}
             MSG=${MSG//$'\r'/'%0D'}
-            echo "::error::gradle tail: $MSG"
+            echo "::error::gradle error: $MSG"
           fi
           exit $STATUS
 
