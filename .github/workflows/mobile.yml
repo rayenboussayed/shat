@@ -1,10 +1,14 @@
 # SHAT mobile build (local, no Expo cloud / no EAS).
 #
-# Builds the Expo/React Native Android app without any Expo service.
-# Uses mingc/android-build-box container (JDK 8/11/17/21, Android SDK 28-36,
-# build-tools up to 36.1.0, NDK, Node 24, React Native).
-# Java 17 selected via JAVA_HOME. npm ci uses --ignore-engines (project
-# targets Node 26 but the image ships Node 24; the build works with 24).
+# Builds the Expo/React Native Android app without any Expo service:
+#   - no `eas` commands (no eas build / submit / update)
+#   - no expo/expo-github-action
+#   - no EXPO_TOKEN
+#   - the JS bundle is made locally by Metro during `assembleDebug`
+#   - `expo-updates` disabled in app.json (updates.enabled = false)
+#
+# Android SDK provisioned via sdkmanager. Android project generated with
+# `expo prebuild`. Compiled with Gradle (verified locally: BUILD SUCCESSFUL).
 #
 # Native mobile builds are intentionally NOT part of the main CI verify job.
 
@@ -28,20 +32,20 @@ jobs:
     name: Android (local Gradle build, no EAS)
     runs-on: ubuntu-latest
     timeout-minutes: 45
-    container:
-      image: mingc/android-build-box:latest
+    env:
+      ANDROID_HOME: /home/runner/android-sdk
+      ANDROID_SDK_ROOT: /home/runner/android-sdk
     steps:
-      - name: Activate Java 17 and environment
-        run: |
-          export JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64
-          echo "JAVA_HOME=$JAVA_HOME" >> $GITHUB_ENV
-          echo "$JAVA_HOME/bin" >> $GITHUB_PATH
-          export ANDROID_HOME=/opt/android-sdk
-          echo "ANDROID_HOME=$ANDROID_HOME" >> $GITHUB_ENV
-          echo "$ANDROID_HOME/cmdline-tools/latest/bin" >> $GITHUB_PATH
-          echo "$ANDROID_HOME/platform-tools" >> $GITHUB_PATH
-          java -version
-          node --version
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Node.js 26.13.1
+        uses: actions/setup-node@cdca7365b2dadb8aad0a33bc7601856ffabcc48e # v4.3.0
+        with:
+          node-version: '26.13.1'
 
       - name: Checkout
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
@@ -49,7 +53,20 @@ jobs:
           persist-credentials: false
 
       - name: Install dependencies (frozen lockfile)
-        run: npm ci --ignore-engines
+        run: npm ci
+
+      - name: Provision Android SDK (API 36, build-tools 36.0.0, NDK 27.1.12297006)
+        run: |
+          set -e
+          SDK_ROOT="$ANDROID_HOME"
+          mkdir -p "$SDK_ROOT/cmdline-tools"
+          cd /tmp
+          curl -fsSL -o cmdline-tools.zip https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip
+          unzip -q cmdline-tools.zip -d "$SDK_ROOT/cmdline-tools"
+          mv "$SDK_ROOT/cmdline-tools/cmdline-tools" "$SDK_ROOT/cmdline-tools/latest"
+          export PATH="$SDK_ROOT/cmdline-tools/latest/bin:$SDK_ROOT/platform-tools:$PATH"
+          echo "y" | sdkmanager --licenses >/dev/null
+          sdkmanager "platforms;android-36" "build-tools;36.0.0" "platform-tools" "ndk;27.1.12297006"
 
       - name: Prebuild Android (Continuous Native Generation)
         working-directory: apps/mobile
@@ -57,7 +74,7 @@ jobs:
 
       - name: Build APK (fully local Gradle build, no EAS)
         working-directory: apps/mobile/android
-        run: ./gradlew :app:assembleDebug --no-daemon -Dorg.gradle.jvmargs="-Xmx2048m -XX:MaxMetaspaceSize=512m" -Dkotlin.daemon.enabled=false
+        run: ./gradlew :app:assembleDebug --no-daemon -Dorg.gradle.jvmargs="-Xmx1536m -XX:MaxMetaspaceSize=384m"
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
