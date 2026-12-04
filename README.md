@@ -78,8 +78,8 @@ reverse proxy terminates TLS and maps real public ports.
 ### Test suites
 
 ```bash
-npm run test-unit                       # 182 passed, 9 skipped (191 total)
-npm run test-integration                # 17 skipped without DATABASE_URL
+npm run test-unit                       # unit + component specs (root projects)
+npm run test-integration                # 25 skipped without DATABASE_URL
 npm run test-e2e                        # 6 passed (typed API contract)
 npm run test-e2e:browser                # Playwright web + dashboard specs in Chromium
 npm run test-cov -- --coverage.reporter=text --coverage.reporter=json-summary
@@ -124,17 +124,34 @@ The true baseline (commit `f00088a`, before code changes) was **30.87%
 statements / 13.58% branches / 40.78% functions / 31.31% lines**, with baseline
 gates failing on missing database scripts and a TS5096 build error (repaired in
 P0). Coverage rose to 54.73% statements (P4) and 82.2% with a real database
-(P6). A final-tree run without `DATABASE_URL` is **77.83% statements
-(1159/1489), 63.96% branches, 83.12% functions, 77.95% lines**; with a real
-PostgreSQL the integration suites pass (20/20) and statement coverage rises to
-about 82%. The gap is largely `DATABASE_URL`-gated identity/prekey code. There
-are no configured coverage thresholds, so these numbers are reported, not
-enforced as gates; 95% global / 98% domain / 100% crypto remain recommended
-targets. Eight committed benchmark baselines under
-`apps/backend/test/perf/baselines/` gate throughput at 5% against the fixed
-runner that produced them; the memory suite keeps absolute caps with a tighter
-relative bound. Regenerate the baselines on the same runner when the toolchain
-changes.
+(P6). A final-tree run without `DATABASE_URL` measures **80.86 statements /
+68.13 branches / 86.7 functions / 80.94 lines** (via `npm run test-cov`; web
+`.tsx` run in their workspace suite and are not in coverage). Coverage is now
+enforced as gates in `vitest.config.ts`
+(lines 78 / functions 84 / branches 65 / statements 78), set about three
+points below those no-database totals so the gate holds in every environment;
+runs with a real database score higher (about 86.9 lines). Ten committed
+benchmark baselines under `apps/backend/test/perf/baselines/` gate throughput
+at 5% against the fixed runner that produced them; the memory suite keeps
+absolute caps with a tighter relative bound. Regenerate the baselines on the
+same runner when the toolchain changes.
+
+New UI code must use JSX: an `error`-level `no-restricted-syntax` rule on the
+`createElement` identifier covers new files under `apps/web` and
+`apps/dashboard` (`src` and `tests`); the 16 pre-existing files each carry a
+file-level freeze comment and stay as-is (verify with
+`git grep -l createElement -- apps/web apps/dashboard`; mobile is out of scope
+and intentionally not frozen). A heavily
+edited frozen file should migrate to JSX and lose its comment.
+
+Mailbox polling accepts an optional opaque `cursor` query parameter for keyset
+pagination over (`enqueuedAt`, `id`): pass back the `nextCursor` from the
+previous poll response to resume strictly after its last fetched row, or omit
+it to poll from the head. `nextCursor` is `null` when the fetched page is not
+full. An invalid cursor fails closed with a 400 and no rows. The `offset`
+query parameter predates the cursor, was never applied by the service, and
+remains accepted-but-ignored; the cursor is the supported pagination
+mechanism, and polls without one behave exactly as before.
 
 ## Architecture and decisions
 
