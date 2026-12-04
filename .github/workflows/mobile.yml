@@ -99,8 +99,9 @@ jobs:
           ANDROID_SDK_ROOT: /home/runner/android-sdk
           ANDROID_NDK_HOME: /home/runner/android-sdk/ndk/27.1.12297006
         run: |
-          echo "sdk.dir=$ANDROID_HOME" > local.properties
-          ./gradlew :app:assembleDebug --no-daemon -Dorg.gradle.jvmargs="-Xmx1536m -XX:MaxMetaspaceSize=384m" -Dkotlin.daemon.enabled=false --stacktrace 2>&1 | tee /tmp/build.log
+          echo "=== local.properties ==="
+          cat local.properties 2>/dev/null || echo "MISSING"
+          ./gradlew :app:assembleDebug --no-daemon -Dorg.gradle.jvmargs="-Xmx1536m -XX:MaxMetaspaceSize=384m" -Dkotlin.daemon.enabled=false --stacktrace
           STATUS=${PIPESTATUS[0]}
           if [ $STATUS -ne 0 ]; then
             echo "## Build failed (exit $STATUS)" >> $GITHUB_STEP_SUMMARY
