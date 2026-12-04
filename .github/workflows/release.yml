@@ -236,6 +236,9 @@ jobs:
             echo "No APK produced." >&2
             exit 1
           fi
+          if ! gh release view "${{ github.ref_name }}" >/dev/null 2>&1; then
+            gh release create "${{ github.ref_name }}" --title "SHAT ${{ github.ref_name }}" --generate-notes
+          fi
           gh release upload "${{ github.ref_name }}" "$APK" --clobber
 
   production:
