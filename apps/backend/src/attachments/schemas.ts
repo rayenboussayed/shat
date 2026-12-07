@@ -1,4 +1,4 @@
-import { UUID_PATTERN_STRING } from "../uuid.ts";
+import { uuidSchema } from "../uuid.ts";
 
 /** Hard bounds for attachment uploads, shared by schemas and services. */
 export const ATTACHMENT_LIMITS = {
@@ -14,12 +14,6 @@ export const ATTACHMENT_LIMITS = {
 
 /** Base64 length of the largest ciphertext, with padding. */
 const MAX_CIPHERTEXT_BASE64_LENGTH = Math.ceil(ATTACHMENT_LIMITS.maxCiphertextBytes / 3) * 4;
-
-/** UUID pattern shared by attachment identifiers. */
-const uuidSchema = {
-  type: "string",
-  pattern: UUID_PATTERN_STRING,
-} as const;
 
 /** JSON Schema for uploading a ciphertext blob. Exact bounds are re-checked in the service. */
 export const attachmentCreateBodySchema = {

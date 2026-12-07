@@ -1,11 +1,5 @@
 import { base64Schema } from "../encoding.ts";
-import { UUID_PATTERN_STRING } from "../uuid.ts";
-
-/** UUID pattern shared by identity and prekey payloads. */
-const uuidSchema = {
-  type: "string",
-  pattern: UUID_PATTERN_STRING,
-} as const;
+import { uuidSchema } from "../uuid.ts";
 
 /** Session lifetime used when enrolling a device. */
 export const sessionDurationMs = 30 * 24 * 60 * 60 * 1000;

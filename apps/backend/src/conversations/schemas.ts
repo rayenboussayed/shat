@@ -1,10 +1,4 @@
-import { UUID_PATTERN_STRING } from "../uuid.ts";
-
-/** UUID pattern shared by mailbox payloads. */
-const uuidSchema = {
-  type: "string",
-  pattern: UUID_PATTERN_STRING,
-} as const;
+import { uuidSchema } from "../uuid.ts";
 
 /** JSON Schema for creating a direct conversation. */
 export const conversationCreateBodySchema = {

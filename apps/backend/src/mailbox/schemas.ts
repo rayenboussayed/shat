@@ -1,11 +1,5 @@
 import { base64Schema } from "../encoding.ts";
-import { UUID_PATTERN_STRING } from "../uuid.ts";
-
-/** UUID pattern shared by mailbox payloads. */
-const uuidSchema = {
-  type: "string",
-  pattern: UUID_PATTERN_STRING,
-} as const;
+import { uuidSchema } from "../uuid.ts";
 
 /** Loose base64 string bounds; exact byte lengths are checked in services. */
 /** JSON Schema for submitting a ciphertext envelope. */
