@@ -267,6 +267,9 @@ export class DeviceService {
     if (!device) {
       return { status: 404, body: publicErrorBody(404) };
     }
+    if (device.userId !== actor.userId) {
+      return { status: 403, body: publicErrorBody(403) };
+    }
 
     return {
       status: 200,
