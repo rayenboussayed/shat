@@ -204,39 +204,28 @@ export class MailboxService {
         body: { statusCode: 400, error: "Bad Request", message: "The cursor is invalid" },
       };
     }
-    const rows =
-      cursor === undefined
-        ? await db
-            .select()
-            .from(mailboxMessages)
-            .where(
-              and(
-                eq(mailboxMessages.recipientDeviceId, actor.id),
-                eq(mailboxMessages.status, "queued"),
-                gt(mailboxMessages.expiresAt, now),
-              ),
-            )
-            .orderBy(asc(mailboxMessages.enqueuedAt), asc(mailboxMessages.id))
-            .limit(limit)
-        : await db
-            .select()
-            .from(mailboxMessages)
-            .where(
-              and(
-                eq(mailboxMessages.recipientDeviceId, actor.id),
-                eq(mailboxMessages.status, "queued"),
-                gt(mailboxMessages.expiresAt, now),
-                or(
-                  gt(mailboxMessages.enqueuedAt, new Date(cursor.enqueuedAt)),
-                  and(
-                    eq(mailboxMessages.enqueuedAt, new Date(cursor.enqueuedAt)),
-                    gt(mailboxMessages.id, cursor.id),
-                  ),
-                ),
-              ),
-            )
-            .orderBy(asc(mailboxMessages.enqueuedAt), asc(mailboxMessages.id))
-            .limit(limit);
+    const predicates = [
+      eq(mailboxMessages.recipientDeviceId, actor.id),
+      eq(mailboxMessages.status, "queued"),
+      gt(mailboxMessages.expiresAt, now),
+    ];
+    if (cursor !== undefined) {
+      predicates.push(
+        or(
+          gt(mailboxMessages.enqueuedAt, new Date(cursor.enqueuedAt)),
+          and(
+            eq(mailboxMessages.enqueuedAt, new Date(cursor.enqueuedAt)),
+            gt(mailboxMessages.id, cursor.id),
+          ),
+        )!,
+      );
+    }
+    const rows = await db
+      .select()
+      .from(mailboxMessages)
+      .where(and(...predicates))
+      .orderBy(asc(mailboxMessages.enqueuedAt), asc(mailboxMessages.id))
+      .limit(limit);
 
     // The SQL predicate above already excludes expired rows; re-checking here keeps
     // the guarantee explicit and testable when the storage layer returns stale rows.
