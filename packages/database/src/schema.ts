@@ -113,7 +113,12 @@ export const conversations = pgTable(
     createdAt: timestamp("created_at", { withTimezone: true }).notNull(),
     deletedAt: timestamp("deleted_at", { withTimezone: true }),
   },
-  (table) => [check("conversations_kind_check", sql`${table.kind} IN ('direct', 'group')`)],
+  (table) => [
+    check("conversations_kind_check", sql`${table.kind} IN ('direct', 'group')`),
+    index("conversations_live_created_id_idx")
+      .on(table.createdAt.desc(), table.id.desc())
+      .where(sql`${table.deletedAt} IS NULL`),
+  ],
 );
 
 /** Device membership and role in each conversation, including leave time. */
@@ -164,6 +169,14 @@ export const mailboxMessages = pgTable(
     index("mailbox_messages_expiry_nonterminal_idx")
       .on(table.expiresAt)
       .where(sql`${table.status} NOT IN ('acked', 'expired', 'dead')`),
+    index("mailbox_messages_poll_idx")
+      .on(table.recipientDeviceId, table.enqueuedAt, table.id, table.expiresAt)
+      .where(sql`${table.status} = 'queued'`),
+    index("mailbox_messages_dedup_sender_recipient_conversation_idx").on(
+      table.senderDeviceId,
+      table.recipientDeviceId,
+      table.conversationId,
+    ),
   ],
 );
 
@@ -206,7 +219,13 @@ export const attachments = pgTable(
     expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
     deletedAt: timestamp("deleted_at", { withTimezone: true }),
   },
-  (table) => [index("attachments_owner_deleted_idx").on(table.ownerDeviceId, table.deletedAt)],
+  (table) => [
+    index("attachments_owner_deleted_idx").on(table.ownerDeviceId, table.deletedAt),
+    index("attachments_expires_at_idx").on(table.expiresAt),
+    index("attachments_deleted_at_idx")
+      .on(table.deletedAt)
+      .where(sql`${table.deletedAt} IS NOT NULL`),
+  ],
 );
 
 /** Hashed session tokens with issue, expiry, last-use and revocation state. */

@@ -8,6 +8,13 @@
       "when": 1796895027106,
       "tag": "0001_initial_shat",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1796897518677,
+      "tag": "0002_dazzling_norrin_radd",
+      "breakpoints": true
     }
   ]
 }

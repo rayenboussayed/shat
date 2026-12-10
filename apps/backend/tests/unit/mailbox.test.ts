@@ -14,6 +14,7 @@ import {
   MAILBOX_MAX_QUEUED_BYTES,
   MAILBOX_MAX_QUEUED_MESSAGES,
 } from "../../src/mailbox/mailbox.service.js";
+import { checkConversationAccess, type MailboxDatabase } from "../../src/mailbox/access.js";
 
 const validToken = randomBytes(32).toString("base64url");
 const recipientToken = randomBytes(32).toString("base64url");
@@ -71,6 +72,15 @@ const mockDb = {
           limit: async () => [],
           orderBy: () => ({ limit: async () => [], offset: async () => [] }),
           offset: async () => [],
+        }),
+      }),
+      leftJoin: () => ({
+        leftJoin: () => ({
+          where: () => ({
+            limit: async () => [
+              { id: randomUUID(), actorMembership: null, recipientMembership: null },
+            ],
+          }),
         }),
       }),
     }),
@@ -372,6 +382,62 @@ describe("Mailbox and conversation routes (DB-free)", () => {
     } finally {
       await pollApp.close();
     }
+  });
+});
+
+describe("conversation access gate (single-join)", () => {
+  const conversationId = randomUUID();
+  const accessDbFor = (
+    row: { id: string; actorMembership: string | null; recipientMembership: string | null } | undefined,
+  ): MailboxDatabase => {
+    const db = {
+      select: () => ({
+        from: () => ({
+          leftJoin: () => ({
+            leftJoin: () => ({
+              where: () => ({ limit: async () => (row ? [row] : []) }),
+            }),
+          }),
+        }),
+      }),
+    };
+    return db as unknown as MailboxDatabase;
+  };
+
+  it("reports ok only when both memberships are present", async () => {
+    const db = accessDbFor({
+      id: conversationId,
+      actorMembership: conversationId,
+      recipientMembership: conversationId,
+    });
+    await expect(checkConversationAccess(db, conversationId, validDeviceId, recipientDeviceId)).resolves.toBe("ok");
+  });
+
+  it("reports a missing conversation when the join returns no row", async () => {
+    await expect(
+      checkConversationAccess(accessDbFor(undefined), conversationId, validDeviceId, recipientDeviceId),
+    ).resolves.toBe("conversation-missing");
+  });
+
+  it("reports sender-not-member when only the actor membership is absent", async () => {
+    const db = accessDbFor({ id: conversationId, actorMembership: null, recipientMembership: conversationId });
+    await expect(checkConversationAccess(db, conversationId, validDeviceId, recipientDeviceId)).resolves.toBe(
+      "sender-not-member",
+    );
+  });
+
+  it("reports sender-not-member first when both memberships are absent", async () => {
+    const db = accessDbFor({ id: conversationId, actorMembership: null, recipientMembership: null });
+    await expect(checkConversationAccess(db, conversationId, validDeviceId, recipientDeviceId)).resolves.toBe(
+      "sender-not-member",
+    );
+  });
+
+  it("reports recipient-not-member when only the recipient membership is absent", async () => {
+    const db = accessDbFor({ id: conversationId, actorMembership: conversationId, recipientMembership: null });
+    await expect(checkConversationAccess(db, conversationId, validDeviceId, recipientDeviceId)).resolves.toBe(
+      "recipient-not-member",
+    );
   });
 });
 

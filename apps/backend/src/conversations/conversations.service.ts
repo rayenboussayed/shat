@@ -110,7 +110,7 @@ export class ConversationsService {
         ),
       )
       .where(isNull(conversations.deletedAt))
-      .orderBy(desc(conversations.createdAt))
+      .orderBy(desc(conversations.createdAt), desc(conversations.id))
       .limit(limit)
       .offset(offset);
 

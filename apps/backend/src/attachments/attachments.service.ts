@@ -9,7 +9,7 @@ import {
   UnauthorizedException,
 } from "@nestjs/common";
 import { randomUUID } from "node:crypto";
-import { and, eq, gt, inArray, isNotNull, isNull, lte, or, sql } from "drizzle-orm";
+import { and, asc, eq, gt, inArray, isNotNull, isNull, lte, or, sql } from "drizzle-orm";
 import { DatabaseService, attachments } from "../db/db.ts";
 import { AuthService } from "../identity/auth.service.ts";
 import type { Actor } from "../identity/schemas.ts";
@@ -130,8 +130,9 @@ export class AttachmentsService {
   }
 
   /**
-   * Removes a batch of expired or deleted attachments, blob first, so a failed blob
-   * removal leaves the row for the next run. Intended to be called by a scheduler.
+   * Removes a batch of expired or deleted attachments in expiry order, blob first.
+   * A blob that fails to remove leaves its row for the next run without holding back
+   * the rest of the batch. Intended to be called by a scheduler.
    *
    * @returns The number of attachments purged in this batch.
    */
@@ -141,13 +142,23 @@ export class AttachmentsService {
       .select({ id: attachments.id, storageKey: attachments.storageKey })
       .from(attachments)
       .where(or(isNotNull(attachments.deletedAt), lte(attachments.expiresAt, now)))
+      .orderBy(asc(attachments.expiresAt))
       .limit(PURGE_BATCH_SIZE);
     if (due.length === 0) {
       return 0;
     }
-    await Promise.all(due.map((row) => this.storage.remove(row.storageKey)));
-    await db.delete(attachments).where(inArray(attachments.id, due.map((row) => row.id)));
-    return due.length;
+    const removals = await Promise.allSettled(due.map((row) => this.storage.remove(row.storageKey)));
+    const purgedIds = due
+      .filter((_, index) => removals[index]?.status === "fulfilled")
+      .map((row) => row.id);
+    if (purgedIds.length > 0) {
+      await db.delete(attachments).where(inArray(attachments.id, purgedIds));
+    }
+    const failed = removals.length - purgedIds.length;
+    if (failed > 0) {
+      this.logger.warn(`${failed} attachment blob(s) could not be removed and remain for the next purge`);
+    }
+    return purgedIds.length;
   }
 
   private async requireActor(headers: SessionHeaders): Promise<Actor> {

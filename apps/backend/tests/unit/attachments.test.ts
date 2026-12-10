@@ -2,6 +2,7 @@ import type { NestFastifyApplication } from "@nestjs/platform-fastify";
 import { Test } from "@nestjs/testing";
 import { FastifyAdapter } from "@nestjs/platform-fastify";
 import { createHmac, randomBytes, randomUUID } from "node:crypto";
+import { inspect } from "node:util";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { buildApp } from "../../src/app.js";
@@ -68,10 +69,12 @@ class MemoryStorage implements AttachmentStorage {
 
 interface FakeState {
   liveRow: AttachmentRow | undefined;
+  purgeRows: AttachmentRow[];
   usedBytes: number;
   inserted: Record<string, unknown>[];
   updates: number;
   deletes: number;
+  deletedIds: string[];
 }
 
 /**
@@ -83,13 +86,20 @@ function fakeDatabase(state: FakeState) {
     if (fields && "total" in fields) {
       return [{ total: String(state.usedBytes) }];
     }
+    if (fields && "storageKey" in fields && state.purgeRows.length > 0) {
+      return state.purgeRows;
+    }
     return state.liveRow ? [state.liveRow] : [];
   };
   const select = (fields?: object) => ({
     from: () => ({
       where: () => {
         const rows = rowsFor(fields);
-        return Object.assign(Promise.resolve(rows), { limit: async () => rows });
+        const limited = Object.assign(Promise.resolve(rows), { limit: async () => rows });
+        return Object.assign(Promise.resolve(rows), {
+          limit: async () => rows,
+          orderBy: () => limited,
+        });
       },
     }),
   });
@@ -113,8 +123,17 @@ function fakeDatabase(state: FakeState) {
       }),
     }),
     delete: () => ({
-      where: async () => {
+      where: async (condition: unknown) => {
         state.deletes += 1;
+        // The inArray condition carries the purged ids as bound params;
+        // record which purge rows it names so tests can prove only the
+        // successfully removed blobs were deleted.
+        const text = inspect(condition, { depth: 8 });
+        for (const row of state.purgeRows) {
+          if (text.includes(row.id)) {
+            state.deletedIds.push(row.id);
+          }
+        }
       },
     }),
   };
@@ -225,7 +244,7 @@ describe("attachment routes without a database", () => {
 
   const setup = async (): Promise<void> => {
     storage = new MemoryStorage();
-    state = { liveRow: undefined, usedBytes: 0, inserted: [], updates: 0, deletes: 0 };
+    state = { liveRow: undefined, purgeRows: [], usedBytes: 0, inserted: [], updates: 0, deletes: 0, deletedIds: [] };
     const database = { db: fakeDatabase(state), onApplicationShutdown: async () => undefined };
     const auth = {
       getAuthenticatedActor: async (headers: { authorization?: string }) =>
@@ -482,5 +501,51 @@ describe("attachment routes without a database", () => {
     expect(purged).toBe(1);
     expect(storage.blobs.size).toBe(0);
     expect(state.deletes).toBe(1);
+  });
+
+  it("leaves the row and counts zero when blob removal fails, instead of rejecting the batch", async () => {
+    await setup();
+    const storageKey = randomUUID();
+    const bytes = randomBytes(10);
+    storage.blobs.set(storageKey, bytes);
+    state.liveRow = { ...liveRowFor(storageKey, bytes), expiresAt: new Date(Date.now() - 1) };
+    storage.remove = async () => {
+      throw new Error("storage unavailable");
+    };
+    const service = app.get(AttachmentsService);
+
+    const purged = await service.purgeExpired(new Date());
+
+    expect(purged).toBe(0);
+    expect(storage.blobs.size).toBe(1);
+    expect(state.deletes).toBe(0);
+  });
+
+  it("purges successful removals in a mixed batch and retains the failed row", async () => {
+    await setup();
+    const goodKey = randomUUID();
+    const badKey = randomUUID();
+    const goodBytes = randomBytes(10);
+    const badBytes = randomBytes(10);
+    storage.blobs.set(goodKey, goodBytes);
+    storage.blobs.set(badKey, badBytes);
+    state.purgeRows = [liveRowFor(goodKey, goodBytes), liveRowFor(badKey, badBytes)];
+    const [goodId, badId] = state.purgeRows.map((row) => row.id);
+    storage.remove = async (key: string) => {
+      if (key === badKey) {
+        throw new Error("storage unavailable");
+      }
+      storage.blobs.delete(key);
+    };
+    const service = app.get(AttachmentsService);
+
+    const purged = await service.purgeExpired(new Date());
+
+    expect(purged).toBe(1);
+    expect(state.deletes).toBe(1);
+    expect(state.deletedIds).toEqual([goodId]);
+    expect(state.deletedIds).not.toContain(badId);
+    expect(storage.blobs.has(goodKey)).toBe(false);
+    expect(storage.blobs.has(badKey)).toBe(true);
   });
 });

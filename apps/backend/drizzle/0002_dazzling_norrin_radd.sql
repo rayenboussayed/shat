@@ -1,0 +1,5 @@
+CREATE INDEX "attachments_expires_at_idx" ON "attachments" USING btree ("expires_at");--> statement-breakpoint
+CREATE INDEX "attachments_deleted_at_idx" ON "attachments" USING btree ("deleted_at") WHERE "attachments"."deleted_at" IS NOT NULL;--> statement-breakpoint
+CREATE INDEX "conversations_live_created_id_idx" ON "conversations" USING btree ("created_at" DESC NULLS LAST,"id" DESC NULLS LAST) WHERE "conversations"."deleted_at" IS NULL;--> statement-breakpoint
+CREATE INDEX "mailbox_messages_poll_idx" ON "mailbox_messages" USING btree ("recipient_device_id","enqueued_at","id","expires_at") WHERE "mailbox_messages"."status" = 'queued';--> statement-breakpoint
+CREATE INDEX "mailbox_messages_dedup_sender_recipient_conversation_idx" ON "mailbox_messages" USING btree ("sender_device_id","recipient_device_id","conversation_id");
