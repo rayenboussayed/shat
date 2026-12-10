@@ -2,7 +2,10 @@ import { defineConfig } from "vitest/config";
 
 export default defineConfig({
   test: {
-    passWithNoTests: true,
+    // passWithNoTests stays at the default false: a run whose globs match
+    // nothing must fail. Vitest treats it as a global-only option, so it
+    // cannot be relaxed for unit-components alone; package-scoped runs
+    // (for example packages/database) still match their unit specs.
     coverage: {
       // Regression gates only: set just below the verified no-DATABASE_URL
       // totals (lines 80.94, functions 86.7, branches 68.13, statements
