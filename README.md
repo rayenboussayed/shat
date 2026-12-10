@@ -80,7 +80,7 @@ reverse proxy terminates TLS and maps real public ports.
 
 ```bash
 npm run test-unit                       # unit + component specs (root projects)
-npm run test-integration                # 25 skipped without DATABASE_URL
+npm run test-integration                # 27 skipped without DATABASE_URL
 npm run test-e2e                        # 6 passed (typed API contract)
 npm run test-e2e:browser                # Playwright web + dashboard specs in Chromium
 npm run test-cov -- --coverage.reporter=text --coverage.reporter=json-summary
@@ -90,7 +90,7 @@ npm run build                           # all workspaces
 ```
 
 Integration tests require `DATABASE_URL` and skip otherwise. With it set, the
-integration suites pass 20/20 against a real Postgres.
+integration suites pass 27/27 against a real Postgres.
 
 ### End-to-end tests
 
@@ -125,13 +125,13 @@ The true baseline (commit `f00088a`, before code changes) was **30.87%
 statements / 13.58% branches / 40.78% functions / 31.31% lines**, with baseline
 gates failing on missing database scripts and a TS5096 build error (repaired in
 P0). Coverage rose to 54.73% statements (P4) and 82.2% with a real database
-(P6). A final-tree run without `DATABASE_URL` measures **80.86 statements /
-68.13 branches / 86.7 functions / 80.94 lines** (via `npm run test-cov`; web
-`.tsx` run in their workspace suite and are not in coverage). Coverage is now
+(P6). The latest full run (2026-12-10) measures **80.96 statements /
+68.21 branches / 86.59 functions / 81.06 lines** without `DATABASE_URL` and
+**86.55 / 74.45 / 90.5 / 86.66** with a real database (via `npm run test-cov`;
+web `.tsx` run in their workspace suite and are not in coverage). Coverage is
 enforced as gates in `vitest.config.ts`
 (lines 78 / functions 84 / branches 65 / statements 78), set about three
-points below those no-database totals so the gate holds in every environment;
-runs with a real database score higher (about 86.9 lines). Ten committed
+points below those no-database totals so the gate holds in every environment. Ten committed
 benchmark baselines under `apps/backend/test/perf/baselines/` gate throughput
 at 5% against the fixed runner that produced them; the memory suite keeps
 absolute caps with a tighter relative bound. Regenerate the baselines on the
