@@ -32,8 +32,7 @@ import { MAX_EVENT_LIFETIME_MS } from "../../src/signaling/schemas.ts";
 /**
  * Sweep-equivalence proofs for the O(n) sweeps behind rollout flags.
  *
- * The flags default to off, so the classes under test run their original
- * linear paths. Equivalence is proven two ways: the exported linear and
+ * The flags default to the indexed paths. Equivalence is proven two ways: the exported linear and
  * indexed prune helpers are fuzzed against each other on identical inputs
  * (same survivors, same order), and each class is driven with randomized
  * operation sequences in lockstep with a model built on the indexed
@@ -58,11 +57,11 @@ function int(next: () => number, min: number, max: number): number {
 }
 
 describe("rollout flags", () => {
-  it("default to the current implementation (no behavior change when shipped)", () => {
-    expect(sweepFlags.useIndexedSlidingPrune).toBe(false);
-    expect(sweepFlags.useIndexedKeyedPrune).toBe(false);
-    expect(sweepFlags.useIndexedReplayPrune).toBe(false);
-    expect(callSweepFlags.useIndexedCallPrune).toBe(false);
+  it("default to the indexed implementations (flipped after equivalence proof)", () => {
+    expect(sweepFlags.useIndexedSlidingPrune).toBe(true);
+    expect(sweepFlags.useIndexedKeyedPrune).toBe(true);
+    expect(sweepFlags.useIndexedReplayPrune).toBe(true);
+    expect(callSweepFlags.useIndexedCallPrune).toBe(true);
   });
 });
 
@@ -133,7 +132,7 @@ describe("sliding-window prune equivalence", () => {
     expect(liveTimestampCount(timestamps, cursor)).toBe(0);
   });
 
-  it("class and indexed model agree step by step under interleaved inserts and prunes", () => {
+  it("class and indexed model agree step by step under interleaved inserts and prunes (shipped defaults)", () => {
     for (const seed of [3, 11, 99]) {
       const next = deterministicRandom(seed);
       const window = new SlidingWindow(3, 1000);
@@ -257,7 +256,7 @@ describe("keyed-rate-limiter prune equivalence", () => {
     expect(Array.from(mirror.keys())).toEqual(["c"]);
   });
 
-  it("class and indexed model agree step by step with interleaved prunes", () => {
+  it("class and indexed model agree step by step with interleaved prunes (shipped defaults)", () => {
     for (const seed of [21, 22]) {
       const next = deterministicRandom(seed);
       const limiter = new KeyedRateLimiter(() => new SlidingWindow(2, 500), 4);
@@ -326,7 +325,7 @@ describe("replay-guard prune equivalence", () => {
     return "accepted";
   };
 
-  it("returns identical verdicts under random interleavings with clock jumps", () => {
+  it("returns identical verdicts under random interleavings with clock jumps (shipped defaults)", () => {
     for (const seed of [8, 19, 2024]) {
       const next = deterministicRandom(seed);
       const guard = new ReplayGuard();
@@ -373,7 +372,27 @@ describe("replay-guard prune equivalence", () => {
     expect(Array.from(seen.keys())).toEqual(["A"]);
   });
 
-  it("refuses new ids at capacity and re-admits them after expiry on both paths", () => {
+  it("compacts the dead queue prefix even when the head entry is live", () => {
+    // Continuous traffic: the first live entry must not strand the dead
+    // prefix behind it. 1024 expired entries precede 1024 live ones, so
+    // the walk stops at the first live entry with head at the compaction
+    // threshold and must splice the prefix away.
+    const seen = new Map<string, number>();
+    const queue: ReplayQueueEntry[] = [];
+    for (let i = 0; i < 2048; i += 1) {
+      const expiresAt = i < 1024 ? 100 : 200_000;
+      seen.set(`k${i}`, expiresAt);
+      queue.push({ key: `k${i}`, expiresAt });
+    }
+    const cursor: ReplayQueueCursor = { head: 0 };
+    pruneReplayIndexed(seen, queue, cursor, 1000);
+    expect(seen.size).toBe(1024);
+    expect(queue).toHaveLength(1024);
+    expect(cursor.head).toBe(0);
+    expect(queue[0]?.key).toBe("k1024");
+  });
+
+  it("refuses new ids at capacity and re-admits them after expiry (shipped defaults)", () => {
     const guard = new ReplayGuard();
     const seen = new Map<string, number>();
     const queue: ReplayQueueEntry[] = [];
@@ -447,7 +466,7 @@ describe("call-registry prune equivalence", () => {
     expect(Array.from(indexed.keys())).toEqual(Array.from(linear.keys()));
   });
 
-  it("start/get/size agree step by step with the indexed model", () => {
+  it("start/get/size agree step by step with the indexed model (shipped defaults)", () => {
     for (const seed of [30, 31]) {
       const next = deterministicRandom(seed);
       const registry = new CallRegistry();
@@ -553,13 +572,16 @@ describe("flag-on class lockstep", () => {
           return window.isEmpty(at) ? 1 : 0;
         });
       };
-      const off = run();
+      let off: (boolean | number)[] = [];
+      withSweepFlags({ useIndexedSlidingPrune: false }, () => {
+        off = run();
+      });
       let on: (boolean | number)[] = [];
       withSweepFlags({ useIndexedSlidingPrune: true }, () => {
         on = run();
       });
       expect(on).toEqual(off);
-      expect(sweepFlags.useIndexedSlidingPrune).toBe(false);
+      expect(sweepFlags.useIndexedSlidingPrune).toBe(true);
     }
   });
 
@@ -588,13 +610,16 @@ describe("flag-on class lockstep", () => {
           return limiter.isFull(source, at) ? 1 : 0;
         });
       };
-      const off = run();
+      let off: number[] = [];
+      withSweepFlags({ useIndexedKeyedPrune: false }, () => {
+        off = run();
+      });
       let on: number[] = [];
       withSweepFlags({ useIndexedKeyedPrune: true }, () => {
         on = run();
       });
       expect(on).toEqual(off);
-      expect(sweepFlags.useIndexedKeyedPrune).toBe(false);
+      expect(sweepFlags.useIndexedKeyedPrune).toBe(true);
     }
   });
 
@@ -613,13 +638,16 @@ describe("flag-on class lockstep", () => {
         verdicts.push(`size:${guard.size}`);
         return verdicts;
       };
-      const off = run();
+      let off: string[] = [];
+      withSweepFlags({ useIndexedReplayPrune: false }, () => {
+        off = run();
+      });
       let on: string[] = [];
       withSweepFlags({ useIndexedReplayPrune: true }, () => {
         on = run();
       });
       expect(on).toEqual(off);
-      expect(sweepFlags.useIndexedReplayPrune).toBe(false);
+      expect(sweepFlags.useIndexedReplayPrune).toBe(true);
     }
   });
 
@@ -641,13 +669,16 @@ describe("flag-on class lockstep", () => {
           return registry.get(id, at) ? "live" : "gone";
         });
       };
-      const off = run();
+      let off: string[] = [];
+      withCallSweepFlags({ useIndexedCallPrune: false }, () => {
+        off = run();
+      });
       let on: string[] = [];
       withCallSweepFlags({ useIndexedCallPrune: true }, () => {
         on = run();
       });
       expect(on).toEqual(off);
-      expect(callSweepFlags.useIndexedCallPrune).toBe(false);
+      expect(callSweepFlags.useIndexedCallPrune).toBe(true);
     }
   });
 });

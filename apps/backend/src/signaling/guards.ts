@@ -25,17 +25,19 @@ const MAX_TRACKED_SOURCES = 10_000;
 /**
  * Rollout flags for the indexed sweep implementations.
  *
- * Startup-fixed: deploy with all `false` (current behavior), enable one at a
- * time only behind a measured comparison, then remove the losing path. Tests
- * may flip these with restoration since every test uses fresh instances.
+ * Defaults flipped on after the sweep-equivalence suite proved the indexed
+ * paths match the linear originals. Linear fallbacks stay until the removal
+ * subtask; tests may flip these with restoration since every test uses
+ * fresh instances. Never toggle them on a live instance: cursor and queue
+ * state belong to the path that created them.
  */
 export const sweepFlags = {
   /** Indexed sliding-window prune (head cursor + single splice). */
-  useIndexedSlidingPrune: false,
+  useIndexedSlidingPrune: true,
   /** Indexed keyed-limiter prune and oldest-source eviction. */
-  useIndexedKeyedPrune: false,
+  useIndexedKeyedPrune: true,
   /** Indexed replay-guard prune (generation-stamped queue). */
-  useIndexedReplayPrune: false,
+  useIndexedReplayPrune: true,
 };
 
 /** Mutable head cursor for the indexed timestamp prune. `head` counts consumed prefix entries. */
@@ -373,7 +375,10 @@ export function pruneReplayIndexed(
       continue;
     }
     if (current > now) {
-      return;
+      // Stop at the first live entry, but fall through to compaction:
+      // under continuous traffic the dead prefix must be reclaimed here,
+      // not only once the whole queue drains.
+      break;
     }
     seen.delete(entry.key);
     cursor.head += 1;

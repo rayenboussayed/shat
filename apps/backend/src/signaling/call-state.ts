@@ -7,13 +7,13 @@ const MAX_TRACKED_CALLS = 10_000;
 /**
  * Rollout flag for the indexed call-registry prune.
  *
- * Startup-fixed: deploy with `false` (current behavior); flip only in tests
- * (with restoration) or behind a measured comparison, then remove the losing
- * path.
+ * Default flipped on after the sweep-equivalence suite proved the indexed
+ * prune matches the linear original. The linear fallback stays until the
+ * removal subtask.
  */
 export const callSweepFlags = {
   /** Indexed call-registry prune (key-snapshot iteration). */
-  useIndexedCallPrune: false,
+  useIndexedCallPrune: true,
 };
 
 /** How long an unanswered call stays ringing before it is dropped. */
