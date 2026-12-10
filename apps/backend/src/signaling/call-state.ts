@@ -4,18 +4,6 @@ import type { SignalingErrorCode, SignalingEventType } from "./schemas.ts";
 /** Most calls one server instance tracks at once. */
 const MAX_TRACKED_CALLS = 10_000;
 
-/**
- * Rollout flag for the indexed call-registry prune.
- *
- * Default flipped on after the sweep-equivalence suite proved the indexed
- * prune matches the linear original. The linear fallback stays until the
- * removal subtask.
- */
-export const callSweepFlags = {
-  /** Indexed call-registry prune (key-snapshot iteration). */
-  useIndexedCallPrune: true,
-};
-
 /** How long an unanswered call stays ringing before it is dropped. */
 const RINGING_TTL_MS = 60 * 1000;
 
@@ -187,11 +175,7 @@ export class CallRegistry {
 
   /** Drops calls whose lifetime has passed. */
   private prune(now: number): void {
-    if (callSweepFlags.useIndexedCallPrune) {
-      pruneCallMapIndexed(this.calls, now);
-    } else {
-      pruneCallMapLinear(this.calls, now);
-    }
+    pruneCallMapIndexed(this.calls, now);
   }
 
   /** Number of live calls tracked by this instance. */
@@ -205,23 +189,7 @@ function lifetimeOf(phase: CallPhase): number {
 }
 
 /**
- * Original call-registry prune: drops expired calls while iterating the live
- * map values. Deletion only removes the currently visited call, so every call
- * present at prune start is visited exactly once.
- *
- * @param calls - The tracked calls. Mutated in place.
- * @param now - The server clock in milliseconds.
- */
-export function pruneCallMapLinear(calls: Map<string, CallRecord>, now: number): void {
-  for (const call of calls.values()) {
-    if (now - call.updatedAt > lifetimeOf(call.phase)) {
-      calls.delete(call.callId);
-    }
-  }
-}
-
-/**
- * Indexed alternative to the call-registry prune: iterates a snapshot of the
+ * Drops expired calls by iterating a snapshot of the
  * call ids by index instead of the live map iterator. No calls are started
  * during a prune, so the snapshot holds exactly the calls the live iteration
  * would visit, the per-phase expiry predicate is identical, and deletions

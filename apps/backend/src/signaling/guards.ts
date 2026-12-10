@@ -22,47 +22,17 @@ const FAILED_AUTH_WINDOW_MS = 10 * 1000;
 /** Most source keys tracked at once before the oldest is evicted. */
 const MAX_TRACKED_SOURCES = 10_000;
 
-/**
- * Rollout flags for the indexed sweep implementations.
- *
- * Defaults flipped on after the sweep-equivalence suite proved the indexed
- * paths match the linear originals. Linear fallbacks stay until the removal
- * subtask; tests may flip these with restoration since every test uses
- * fresh instances. Never toggle them on a live instance: cursor and queue
- * state belong to the path that created them.
- */
-export const sweepFlags = {
-  /** Indexed sliding-window prune (head cursor + single splice). */
-  useIndexedSlidingPrune: true,
-  /** Indexed keyed-limiter prune and oldest-source eviction. */
-  useIndexedKeyedPrune: true,
-  /** Indexed replay-guard prune (generation-stamped queue). */
-  useIndexedReplayPrune: true,
-};
-
-/** Mutable head cursor for the indexed timestamp prune. `head` counts consumed prefix entries. */
+/** Mutable head cursor for the timestamp prune. `head` counts consumed prefix entries. */
 export interface TimestampPruneCursor {
   head: number;
 }
 
 /**
- * Drops timestamps at or before `cutoff` with the original shift loop.
- *
- * @param timestamps - The window's timestamps, oldest first. Mutated in place.
- * @param cutoff - Entries at or before this time are dropped.
- */
-export function pruneTimestampsLinear(timestamps: number[], cutoff: number): void {
-  while (timestamps.length > 0 && (timestamps[0] ?? 0) <= cutoff) {
-    timestamps.shift();
-  }
-}
-
-/**
- * Indexed alternative to the shift loop: advances a head cursor past expired
- * prefix entries instead of shifting once per entry, then reclaims the dead
- * prefix with a single splice once it is worth reclaiming. The live sequence
- * `timestamps.slice(cursor.head)` always equals the array the linear prune
- * leaves behind, so allow/deny outcomes and eviction order are identical.
+ * Advances a head cursor past expired prefix entries instead of shifting
+ * once per entry, then reclaims the dead prefix with a single splice once
+ * it is worth reclaiming. The live sequence `timestamps.slice(cursor.head)`
+ * always equals the array the old shift-loop prune left behind, so
+ * allow/deny outcomes and eviction order are unchanged.
  *
  * @param timestamps - The window's timestamps, oldest first. Mutated in place.
  * @param cursor - The head cursor. Mutated in place.
@@ -132,19 +102,14 @@ export class SlidingWindow {
     return this.liveCount() === 0;
   }
 
-  /** Live entries after the last prune. Equals `length` while the indexed path is off. */
+  /** Live entries after the last prune. */
   private liveCount(): number {
     return liveTimestampCount(this.timestamps, this.cursor);
   }
 
   /** Drops events older than the window. */
   private prune(now: number): void {
-    const cutoff = now - this.windowMs;
-    if (sweepFlags.useIndexedSlidingPrune) {
-      pruneTimestampsIndexed(this.timestamps, this.cursor, cutoff);
-    } else {
-      pruneTimestampsLinear(this.timestamps, cutoff);
-    }
+    pruneTimestampsIndexed(this.timestamps, this.cursor, now - this.windowMs);
   }
 }
 
@@ -170,23 +135,7 @@ export class ConnectionRateLimiter extends SlidingWindow {
 }
 
 /**
- * Original keyed prune: deletes empty windows while iterating the live map.
- * Deletion only removes the currently visited key, so every key present at
- * prune start is visited exactly once.
- *
- * @param bySource - The source-to-window registry. Mutated in place.
- * @param now - The server clock in milliseconds.
- */
-export function pruneKeyedSourcesLinear(bySource: Map<string, SlidingWindow>, now: number): void {
-  for (const [source, window] of bySource) {
-    if (window.isEmpty(now)) {
-      bySource.delete(source);
-    }
-  }
-}
-
-/**
- * Indexed alternative to the keyed prune: iterates a snapshot of the key set
+ * Drops empty windows by iterating a snapshot of the key set
  * by index instead of the live map iterator. No insertions happen during a
  * prune, so the snapshot holds exactly the keys the live iteration would
  * visit, the empty-window predicate is identical, and deletions land in the
@@ -271,11 +220,7 @@ export class KeyedRateLimiter {
 
   /** Drops sources whose window is empty at `now`. */
   prune(now: number): void {
-    if (sweepFlags.useIndexedKeyedPrune) {
-      pruneKeyedSourcesIndexed(this.bySource, now);
-    } else {
-      pruneKeyedSourcesLinear(this.bySource, now);
-    }
+    pruneKeyedSourcesIndexed(this.bySource, now);
   }
 
   private windowFor(source: string, now: number): SlidingWindow {
@@ -283,26 +228,8 @@ export class KeyedRateLimiter {
     if (existing) {
       return existing;
     }
-    if (sweepFlags.useIndexedKeyedPrune) {
-      return this.windowForIndexed(source, now);
-    }
-    this.prune(now);
-    if (this.bySource.size >= this.maxSources) {
-      const oldest = this.bySource.keys().next().value;
-      if (oldest !== undefined) {
-        this.bySource.delete(oldest);
-      }
-    }
-    const window = this.makeWindow();
-    this.bySource.set(source, window);
-    return window;
-  }
-
-  /**
-   * Index-based miss path: one key snapshot drives both the prune and the
-   * oldest-source eviction, so the miss path allocates once.
-   */
-  private windowForIndexed(source: string, now: number): SlidingWindow {
+    // Miss path: one key snapshot drives both the prune and the
+    // oldest-source eviction, so it allocates once.
     const snapshot = Array.from(this.bySource.keys());
     pruneKeyedSourcesIndexed(this.bySource, now, snapshot);
     if (this.bySource.size >= this.maxSources) {
@@ -315,7 +242,7 @@ export class KeyedRateLimiter {
 }
 
 /**
- * Generation-stamped entry of the indexed replay queue. The stored expiry
+ * Generation-stamped entry of the replay queue. The stored expiry
  * identifies the generation: when a key is deleted and re-recorded, the stale
  * queue entry no longer matches `seen` and is skipped instead of deleting or
  * stopping the walk early.
@@ -325,33 +252,17 @@ export interface ReplayQueueEntry {
   expiresAt: number;
 }
 
-/** Mutable head cursor for the indexed replay queue. `head` counts consumed entries. */
+/** Mutable head cursor for the replay queue. `head` counts consumed entries. */
 export interface ReplayQueueCursor {
   head: number;
 }
 
 /**
- * Original replay prune: walks the map in insertion order and stops at the
- * first live entry, deleting every expired entry visited before it.
- *
- * @param seen - Remembered event ids to expiry times. Mutated in place.
- * @param now - The server clock in milliseconds.
- */
-export function pruneReplayLinear(seen: Map<string, number>, now: number): void {
-  for (const [key, expiresAt] of seen) {
-    if (expiresAt > now) {
-      return;
-    }
-    seen.delete(key);
-  }
-}
-
-/**
- * Indexed alternative to the replay prune: walks a generation-stamped queue
+ * Walks a generation-stamped queue
  * of insertions by index instead of the live map iterator. Non-stale queue
  * entries appear in the same order as the map's insertion order, stale
  * entries are side-effect-free skips, and the walk stops at the first live
- * generation, so deletions match the linear prune exactly.
+ * generation, so deletions land in the same order the live-map walk did.
  *
  * @param seen - Remembered event ids to expiry times. Mutated in place.
  * @param queue - Insertion queue parallel to `seen`. Mutated in place.
@@ -424,9 +335,7 @@ export class ReplayGuard {
     }
     const expiresAt = now + MAX_EVENT_LIFETIME_MS;
     this.seen.set(key, expiresAt);
-    if (sweepFlags.useIndexedReplayPrune) {
-      this.queue.push({ key, expiresAt });
-    }
+    this.queue.push({ key, expiresAt });
     return "accepted";
   }
 
@@ -445,11 +354,7 @@ export class ReplayGuard {
 
   /** Drops entries whose retention ended. Insertion order is time order, so pruning stops at the first live entry. */
   private prune(now: number): void {
-    if (sweepFlags.useIndexedReplayPrune) {
-      pruneReplayIndexed(this.seen, this.queue, this.queueCursor, now);
-    } else {
-      pruneReplayLinear(this.seen, now);
-    }
+    pruneReplayIndexed(this.seen, this.queue, this.queueCursor, now);
   }
 
   /** Number of event ids currently remembered. */

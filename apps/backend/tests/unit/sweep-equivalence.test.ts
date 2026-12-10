@@ -1,11 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import {
-  CallRegistry,
-  callSweepFlags,
-  pruneCallMapIndexed,
-  pruneCallMapLinear,
-} from "../../src/signaling/call-state.ts";
+import { CallRegistry, pruneCallMapIndexed } from "../../src/signaling/call-state.ts";
 import type { CallRecord } from "../../src/signaling/call-state.ts";
 import {
   KeyedRateLimiter,
@@ -15,12 +10,8 @@ import {
   evictOldestSourceIndexed,
   liveTimestampCount,
   pruneKeyedSourcesIndexed,
-  pruneKeyedSourcesLinear,
   pruneReplayIndexed,
-  pruneReplayLinear,
   pruneTimestampsIndexed,
-  pruneTimestampsLinear,
-  sweepFlags,
 } from "../../src/signaling/guards.ts";
 import type {
   ReplayQueueCursor,
@@ -30,10 +21,10 @@ import type {
 import { MAX_EVENT_LIFETIME_MS } from "../../src/signaling/schemas.ts";
 
 /**
- * Sweep-equivalence proofs for the O(n) sweeps behind rollout flags.
+ * Sweep-equivalence proofs for the indexed sweeps.
  *
- * The flags default to the indexed paths. Equivalence is proven two ways: the exported linear and
- * indexed prune helpers are fuzzed against each other on identical inputs
+ * Equivalence is proven two ways: the indexed prune helpers are fuzzed
+ * against test-local linear reference copies on identical inputs
  * (same survivors, same order), and each class is driven with randomized
  * operation sequences in lockstep with a model built on the indexed
  * helpers (same allow/deny verdict at every step).
@@ -56,37 +47,43 @@ function int(next: () => number, min: number, max: number): number {
   return min + Math.floor(next() * (max - min + 1));
 }
 
-describe("rollout flags", () => {
-  it("default to the indexed implementations (flipped after equivalence proof)", () => {
-    expect(sweepFlags.useIndexedSlidingPrune).toBe(true);
-    expect(sweepFlags.useIndexedKeyedPrune).toBe(true);
-    expect(sweepFlags.useIndexedReplayPrune).toBe(true);
-    expect(callSweepFlags.useIndexedCallPrune).toBe(true);
-  });
-});
-
 /**
- * Runs a task with the given sweep flags, restoring the shipped defaults
- * afterwards. Flags are startup-fixed in production; tests use fresh class
- * instances under each configuration so no shared state leaks between runs.
+ * Test-local linear reference prunes. These are the original production
+ * implementations, kept here as independent oracles after the production
+ * fallbacks were deleted: the fuzz tests below compare the shipped
+ * indexed helpers against these simple versions on identical inputs.
  */
-function withSweepFlags(flags: Partial<typeof sweepFlags>, task: () => void): void {
-  const previous = { ...sweepFlags };
-  Object.assign(sweepFlags, flags);
-  try {
-    task();
-  } finally {
-    Object.assign(sweepFlags, previous);
+function pruneTimestampsLinear(timestamps: number[], cutoff: number): void {
+  while (timestamps.length > 0 && (timestamps[0] ?? 0) <= cutoff) {
+    timestamps.shift();
   }
 }
 
-function withCallSweepFlags(flags: Partial<typeof callSweepFlags>, task: () => void): void {
-  const previous = { ...callSweepFlags };
-  Object.assign(callSweepFlags, flags);
-  try {
-    task();
-  } finally {
-    Object.assign(callSweepFlags, previous);
+function pruneKeyedSourcesLinear(bySource: Map<string, SlidingWindow>, now: number): void {
+  for (const [source, window] of bySource) {
+    if (window.isEmpty(now)) {
+      bySource.delete(source);
+    }
+  }
+}
+
+function pruneReplayLinear(seen: Map<string, number>, now: number): void {
+  for (const [key, expiresAt] of seen) {
+    if (expiresAt > now) {
+      return;
+    }
+    seen.delete(key);
+  }
+}
+
+// Lifetimes mirror RINGING_TTL_MS and ACTIVE_TTL_MS in call-state.ts;
+// keep these literals in step if those constants change.
+function pruneCallMapLinear(calls: Map<string, CallRecord>, now: number): void {
+  for (const call of calls.values()) {
+    const lifetime = call.phase === "ringing" ? 60_000 : 4 * 60 * 60 * 1000;
+    if (now - call.updatedAt > lifetime) {
+      calls.delete(call.callId);
+    }
   }
 }
 
@@ -545,140 +542,5 @@ describe("call-registry prune equivalence", () => {
     // Exactly at the TTL the call is still live; one millisecond later it is gone.
     expect(registry.get("c2", RINGING_TTL_MS)).toBeDefined();
     expect(registry.get("c2", RINGING_TTL_MS + 1)).toBeUndefined();
-  });
-});
-
-/**
- * Flag-on lockstep proofs: the same operation sequences driven through fresh
- * class instances with flags off and on must produce identical verdicts.
- * Flags are startup-fixed in production; tests flip them with restoration.
- */
-describe("flag-on class lockstep", () => {
-  it("sliding windows agree with flags off and on", () => {
-    for (const seed of [7, 77]) {
-      const script: { op: string; at: number }[] = [];
-      const next = deterministicRandom(seed);
-      let now = 50_000;
-      for (let step = 0; step < 300; step += 1) {
-        now += int(next, -900, 500);
-        const roll = next();
-        script.push({ op: roll < 0.5 ? "take" : roll < 0.75 ? "full" : "empty", at: now });
-      }
-      const run = (): (boolean | number)[] => {
-        const window = new SlidingWindow(3, 1000);
-        return script.map(({ op, at }) => {
-          if (op === "take") return window.take(at) ? 1 : 0;
-          if (op === "full") return window.isFull(at) ? 1 : 0;
-          return window.isEmpty(at) ? 1 : 0;
-        });
-      };
-      let off: (boolean | number)[] = [];
-      withSweepFlags({ useIndexedSlidingPrune: false }, () => {
-        off = run();
-      });
-      let on: (boolean | number)[] = [];
-      withSweepFlags({ useIndexedSlidingPrune: true }, () => {
-        on = run();
-      });
-      expect(on).toEqual(off);
-      expect(sweepFlags.useIndexedSlidingPrune).toBe(true);
-    }
-  });
-
-  it("keyed limiters agree with flags off and on", () => {
-    for (const seed of [8, 88]) {
-      const script: { op: string; source: string; at: number }[] = [];
-      const next = deterministicRandom(seed);
-      let now = 50_000;
-      for (let step = 0; step < 300; step += 1) {
-        now += int(next, -900, 500);
-        const roll = next();
-        script.push({
-          op: roll < 0.5 ? "take" : roll < 0.75 ? "record" : "full",
-          source: `s${int(next, 0, 7)}`,
-          at: now,
-        });
-      }
-      const run = (): number[] => {
-        const limiter = new KeyedRateLimiter(() => new SlidingWindow(2, 1000), 5);
-        return script.map(({ op, source, at }) => {
-          if (op === "take") return limiter.take(source, at) ? 1 : 0;
-          if (op === "record") {
-            limiter.record(source, at);
-            return -1;
-          }
-          return limiter.isFull(source, at) ? 1 : 0;
-        });
-      };
-      let off: number[] = [];
-      withSweepFlags({ useIndexedKeyedPrune: false }, () => {
-        off = run();
-      });
-      let on: number[] = [];
-      withSweepFlags({ useIndexedKeyedPrune: true }, () => {
-        on = run();
-      });
-      expect(on).toEqual(off);
-      expect(sweepFlags.useIndexedKeyedPrune).toBe(true);
-    }
-  });
-
-  it("replay guards agree with flags off and on", () => {
-    for (const seed of [9, 99]) {
-      const script: { call: string; event: string; at: number }[] = [];
-      const next = deterministicRandom(seed);
-      let now = 50_000;
-      for (let step = 0; step < 300; step += 1) {
-        now += int(next, -1200, 700);
-        script.push({ call: `c${int(next, 0, 4)}`, event: `e${int(next, 0, 6)}`, at: now });
-      }
-      const run = (): string[] => {
-        const guard = new ReplayGuard();
-        const verdicts: string[] = script.map(({ call, event, at }) => guard.record(call, event, at));
-        verdicts.push(`size:${guard.size}`);
-        return verdicts;
-      };
-      let off: string[] = [];
-      withSweepFlags({ useIndexedReplayPrune: false }, () => {
-        off = run();
-      });
-      let on: string[] = [];
-      withSweepFlags({ useIndexedReplayPrune: true }, () => {
-        on = run();
-      });
-      expect(on).toEqual(off);
-      expect(sweepFlags.useIndexedReplayPrune).toBe(true);
-    }
-  });
-
-  it("call registries agree with flags off and on", () => {
-    for (const seed of [10, 110]) {
-      const script: { op: string; id: string; at: number }[] = [];
-      const next = deterministicRandom(seed);
-      let now = 1_000_000;
-      for (let step = 0; step < 300; step += 1) {
-        now += int(next, -200_000, 60_000);
-        script.push({ op: next() < 0.5 ? "start" : "get", id: `call-${int(next, 0, 9)}`, at: now });
-      }
-      const run = (): string[] => {
-        const registry = new CallRegistry();
-        return script.map(({ op, id, at }) => {
-          if (op === "start") {
-            return registry.start(id, "a", "b", at) ? "started" : "rejected";
-          }
-          return registry.get(id, at) ? "live" : "gone";
-        });
-      };
-      let off: string[] = [];
-      withCallSweepFlags({ useIndexedCallPrune: false }, () => {
-        off = run();
-      });
-      let on: string[] = [];
-      withCallSweepFlags({ useIndexedCallPrune: true }, () => {
-        on = run();
-      });
-      expect(on).toEqual(off);
-      expect(callSweepFlags.useIndexedCallPrune).toBe(true);
-    }
   });
 });
