@@ -9,13 +9,14 @@ refactor agent needs, and links instead of restating those two.
 
 - Node 26.13.1 exactly (`.nvmrc`, `engines`, Dockerfiles). PostgreSQL 16
   in `infrastructure/docker/compose.development.yaml`, not in any
-  `package.json`. Dashboard gets Vite from the root manifest.
+  `package.json`. Vite is pinned per workspace (root, web, and dashboard
+  all at 8.4.2); bump them together.
 - Stay within installed majors. ADR 0010 names the revisit triggers
   (including TypeScript 7 stable) and the lockstep pairs that move
   together: vitest with coverage-v8, drizzle-orm with drizzle-kit,
   TanStack router with its Vite plugin, openapi-fetch with
   openapi-typescript.
-- TypeScript is 6.0.3. The installed typescript-eslint 8.73.0 peers
+- TypeScript is 6.0.3. The installed typescript-eslint 8.75.0 peers
   `>=4.8.4 <6.1.0`, so 6.1 and later are outside the supported range until
   typescript-eslint moves.
 

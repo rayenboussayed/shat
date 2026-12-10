@@ -5,7 +5,7 @@
 #   - no expo/expo-github-action
 #   - no EXPO_TOKEN
 #   - the JS bundle is made locally by Metro during `assembleDebug`
-#   - `expo-updates` disabled in app.json (updates.enabled = false)
+#   - `expo-updates` not installed (updates disabled in app.json, ADR 0011)
 #
 # Android SDK provisioned via sdkmanager. Android project generated with
 # `expo prebuild`. Compiled with Gradle (verified locally: BUILD SUCCESSFUL).

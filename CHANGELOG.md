@@ -30,6 +30,40 @@ the `v1.0.0` GitHub Release.
   release workflow, and the signed APK published as the `v1.0.0` GitHub Release
   asset.
 
+## Refactor programme — 2026-12-10
+
+Whole-repo behaviour-preserving refactor (see `docs/adr/0011-refactor-gates.md`
+for the gate decisions). Highlights:
+
+- Dependencies: same-major patch rollups only (eslint 10.16, typescript-eslint
+  8.75, knip 6.55, vite 8.4.2, TanStack router 1.171.0 with plugin 1.170.1,
+  Nest terminus/swagger patches, Expo 58.1.2 pile). TypeScript 7 and
+  Drizzle v1 deferred (typescript-eslint peer ceiling `<6.1.0`; Drizzle v1
+  still RC). Knip 6.55 pulls oxc-resolver 11.25.0; its optional wasm32
+  binding references a beta `@emnapi` build that stays uninstalled on
+  native platforms. `expo-updates` removed (disabled, unimported).
+- Database: drizzle journal reconstructed at the `0001` baseline (the
+  folder previously held a lone SQL file with no meta journal), then
+  migration `0002` (poll, dedup, purge, conversation indexes; EXPLAIN
+  verified on a scratch database) and `0003` (unique receipt index for
+  atomic acks; dedupe step in `docs/operations.md` before applying).
+- Mailbox ack is atomic under concurrency (row lock plus conflict-safe
+  insert). Purge isolates per-blob failures. Device listing gained an
+  additive `limit` (default 50, cap 100) and identity routes gained
+  response schemas.
+- Signaling sweeps: indexed implementations became the defaults and the
+  linear fallbacks and rollout flags were deleted; the equivalence suite
+  retains test-local linear oracle copies. The replay queue compaction
+  now also runs when the walk stops at a live entry.
+- Shared `createApiClient` factory in `packages/api-types`; StyleX lint
+  rules enabled for web outside the frozen set, with `SafetyNumberPanel`
+  migrated to JSX as the pilot (15 frozen files remain).
+- Docker: json-file log rotation (10m x 3) on every Compose service,
+  `pull_policy: always` on the three prod app services, and a tidier
+  build context. Trivy: the backend HIGH findings recorded below under
+  P13 predate the Alpine runtime switch (`92e8a1a` rescanned all three
+  images at 0 HIGH/CRITICAL); re-run the scan before a release.
+
 ## S1 — scaffold — 2026-11-21
 
 - Repo skeleton per spec §14: `apps/`, `packages/`, `infrastructure/`,

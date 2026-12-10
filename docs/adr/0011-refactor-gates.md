@@ -71,6 +71,6 @@ is a deliberate change.
   plus active target, no same-user check) against the claim path
   same-user check in the same file.
 - `apps/backend/test/perf/baselines/hash-256.json` relative standard
-  error, and the 0.95 floor in `apps/backend/test/perf/auth.bench.ts`.
+  error, and the 0.95 floor in `apps/backend/test/perf/regression-bench.ts`.
 - `apps/mobile/app.json` `updates.enabled: false`, `knip.json` ignoring
   `expo-updates`, no imports of the package under `apps/mobile/src`.
