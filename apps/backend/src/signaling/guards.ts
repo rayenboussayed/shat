@@ -286,9 +286,9 @@ export function pruneReplayIndexed(
       continue;
     }
     if (current > now) {
-      // Stop at the first live entry, but fall through to compaction:
-      // under continuous traffic the dead prefix must be reclaimed here,
-      // not only once the whole queue drains.
+      // Stop at the first live entry, then fall through to the
+      // threshold-gated compaction below so continuous traffic also
+      // reclaims its dead prefix once the splice predicate holds.
       break;
     }
     seen.delete(entry.key);

@@ -26,8 +26,8 @@ import { MAX_EVENT_LIFETIME_MS } from "../../src/signaling/schemas.ts";
  * Equivalence is proven two ways: the indexed prune helpers are fuzzed
  * against test-local linear reference copies on identical inputs
  * (same survivors, same order), and each class is driven with randomized
- * operation sequences in lockstep with a model built on the indexed
- * helpers (same allow/deny verdict at every step).
+ * operation sequences in lockstep with a model built on the linear
+ * reference helpers (same allow/deny verdict at every step).
  */
 
 /** Deterministic PRNG (mulberry32) so every sequence is reproducible. */
@@ -129,20 +129,19 @@ describe("sliding-window prune equivalence", () => {
     expect(liveTimestampCount(timestamps, cursor)).toBe(0);
   });
 
-  it("class and indexed model agree step by step under interleaved inserts and prunes (shipped defaults)", () => {
+  it("class and linear model agree step by step under interleaved inserts and prunes (shipped defaults)", () => {
     for (const seed of [3, 11, 99]) {
       const next = deterministicRandom(seed);
       const window = new SlidingWindow(3, 1000);
       const mirror: number[] = [];
-      const cursor: TimestampPruneCursor = { head: 0 };
-      const live = (): number[] => mirror.slice(cursor.head);
+      const live = (): number[] => mirror;
       let now = 10_000;
       for (let step = 0; step < 400; step += 1) {
         // The clock usually advances but sometimes jumps backwards.
         now += int(next, -1500, 800);
         const op = next();
         if (op < 0.45) {
-          pruneTimestampsIndexed(mirror, cursor, now - 1000);
+          pruneTimestampsLinear(mirror, now - 1000);
           let expected = false;
           if (live().length < 3) {
             mirror.push(now);
@@ -150,13 +149,13 @@ describe("sliding-window prune equivalence", () => {
           }
           expect(window.take(now)).toBe(expected);
         } else if (op < 0.65) {
-          pruneTimestampsIndexed(mirror, cursor, now - 1000);
+          pruneTimestampsLinear(mirror, now - 1000);
           expect(window.isFull(now)).toBe(live().length >= 3);
         } else if (op < 0.8) {
           window.record(now);
           mirror.push(now);
         } else {
-          pruneTimestampsIndexed(mirror, cursor, now - 1000);
+          pruneTimestampsLinear(mirror, now - 1000);
           expect(window.isEmpty(now)).toBe(live().length === 0);
         }
       }
@@ -253,7 +252,7 @@ describe("keyed-rate-limiter prune equivalence", () => {
     expect(Array.from(mirror.keys())).toEqual(["c"]);
   });
 
-  it("class and indexed model agree step by step with interleaved prunes (shipped defaults)", () => {
+  it("class and linear model agree step by step with interleaved prunes (shipped defaults)", () => {
     for (const seed of [21, 22]) {
       const next = deterministicRandom(seed);
       const limiter = new KeyedRateLimiter(() => new SlidingWindow(2, 500), 4);
@@ -263,10 +262,12 @@ describe("keyed-rate-limiter prune equivalence", () => {
         if (existing) {
           return existing;
         }
-        const snapshot = Array.from(mirror.keys());
-        pruneKeyedSourcesIndexed(mirror, now, snapshot);
+        pruneKeyedSourcesLinear(mirror, now);
         if (mirror.size >= 4) {
-          evictOldestSourceIndexed(mirror, snapshot);
+          const oldest = mirror.keys().next().value;
+          if (oldest !== undefined) {
+            mirror.delete(oldest);
+          }
         }
         const created = new SlidingWindow(2, 500);
         mirror.set(source, created);
@@ -285,7 +286,7 @@ describe("keyed-rate-limiter prune equivalence", () => {
           mirrorWindowFor(source, now).record(now);
           limiter.record(source, now);
         } else {
-          pruneKeyedSourcesIndexed(mirror, now);
+          pruneKeyedSourcesLinear(mirror, now);
           limiter.prune(now);
         }
         if (step % 20 === 0) {
@@ -302,13 +303,11 @@ describe("replay-guard prune equivalence", () => {
 
   const recordMirror = (
     seen: Map<string, number>,
-    queue: ReplayQueueEntry[],
-    cursor: ReplayQueueCursor,
     callId: string,
     eventId: string,
     now: number,
   ): Verdict => {
-    pruneReplayIndexed(seen, queue, cursor, now);
+    pruneReplayLinear(seen, now);
     const key = `${callId}:${eventId}`;
     if (seen.has(key)) {
       return "duplicate";
@@ -318,7 +317,6 @@ describe("replay-guard prune equivalence", () => {
     }
     const expiresAt = now + MAX_EVENT_LIFETIME_MS;
     seen.set(key, expiresAt);
-    queue.push({ key, expiresAt });
     return "accepted";
   };
 
@@ -327,15 +325,13 @@ describe("replay-guard prune equivalence", () => {
       const next = deterministicRandom(seed);
       const guard = new ReplayGuard();
       const seen = new Map<string, number>();
-      const queue: ReplayQueueEntry[] = [];
-      const cursor: ReplayQueueCursor = { head: 0 };
       let now = 1_000_000;
       for (let step = 0; step < 500; step += 1) {
         now += int(next, -90_000, 30_000);
         const callId = `c${int(next, 0, 4)}`;
         const eventId = `e${int(next, 0, 9)}`;
         if (next() < 0.7) {
-          expect(recordMirror(seen, queue, cursor, callId, eventId, now)).toBe(
+          expect(recordMirror(seen, callId, eventId, now)).toBe(
             guard.record(callId, eventId, now),
           );
         } else {
@@ -392,20 +388,18 @@ describe("replay-guard prune equivalence", () => {
   it("refuses new ids at capacity and re-admits them after expiry (shipped defaults)", () => {
     const guard = new ReplayGuard();
     const seen = new Map<string, number>();
-    const queue: ReplayQueueEntry[] = [];
-    const cursor: ReplayQueueCursor = { head: 0 };
     const now = 5_000_000;
     for (let i = 0; i < REPLAY_GUARD_CAPACITY; i += 1) {
       expect(guard.record("c", `e${i}`, now)).toBe("accepted");
-      expect(recordMirror(seen, queue, cursor, "c", `e${i}`, now)).toBe("accepted");
+      expect(recordMirror(seen, "c", `e${i}`, now)).toBe("accepted");
     }
     expect(guard.record("c", "overflow", now)).toBe("full");
-    expect(recordMirror(seen, queue, cursor, "c", "overflow", now)).toBe("full");
+    expect(recordMirror(seen, "c", "overflow", now)).toBe("full");
     expect(guard.size).toBe(REPLAY_GUARD_CAPACITY);
     expect(seen.size).toBe(REPLAY_GUARD_CAPACITY);
     const later = now + MAX_EVENT_LIFETIME_MS + 1;
     expect(guard.record("c", "after-expiry", later)).toBe("accepted");
-    expect(recordMirror(seen, queue, cursor, "c", "after-expiry", later)).toBe("accepted");
+    expect(recordMirror(seen, "c", "after-expiry", later)).toBe("accepted");
     expect(guard.size).toBe(seen.size);
   });
 });
@@ -463,13 +457,13 @@ describe("call-registry prune equivalence", () => {
     expect(Array.from(indexed.keys())).toEqual(Array.from(linear.keys()));
   });
 
-  it("start/get/size agree step by step with the indexed model (shipped defaults)", () => {
+  it("start/get/size agree step by step with the linear model (shipped defaults)", () => {
     for (const seed of [30, 31]) {
       const next = deterministicRandom(seed);
       const registry = new CallRegistry();
       const mirror = new Map<string, CallRecord>();
       const mirrorStart = (callId: string, at: number): boolean => {
-        pruneCallMapIndexed(mirror, at);
+        pruneCallMapLinear(mirror, at);
         if (mirror.has(callId) || mirror.size >= 10_000) {
           return false;
         }
