@@ -549,3 +549,89 @@ describe("attachment routes without a database", () => {
     expect(storage.blobs.has(badKey)).toBe(true);
   });
 });
+
+describe("attachment purge timer lifecycle", () => {
+  it("starts no timer when disabled and clears it on destroy", async () => {
+    const previous = process.env.ATTACHMENT_PURGE_INTERVAL_MS;
+    const state: FakeState = {
+      liveRow: undefined,
+      purgeRows: [],
+      usedBytes: 0,
+      inserted: [],
+      updates: 0,
+      deletes: 0,
+      deletedIds: [],
+    };
+    const auth = {
+      getAuthenticatedActor: async () => undefined,
+      getActiveDevice: async () => undefined,
+    };
+    const makeService = (): AttachmentsService =>
+      new AttachmentsService(
+        { db: fakeDatabase(state), onApplicationShutdown: async () => undefined } as unknown as DatabaseService,
+        auth as unknown as AuthService,
+        new MemoryStorage(),
+        CAPABILITY_KEY,
+      );
+    try {
+      process.env.ATTACHMENT_PURGE_INTERVAL_MS = "0";
+      const disabled = makeService();
+      disabled.onModuleInit();
+      expect((disabled as unknown as { purgeTimer?: unknown }).purgeTimer).toBeUndefined();
+
+      process.env.ATTACHMENT_PURGE_INTERVAL_MS = "60000";
+      const enabled = makeService();
+      enabled.onModuleInit();
+      expect((enabled as unknown as { purgeTimer?: unknown }).purgeTimer).toBeDefined();
+      await enabled.onModuleDestroy();
+      expect((enabled as unknown as { purgeTimer?: unknown }).purgeTimer).toBeUndefined();
+    } finally {
+      if (previous === undefined) {
+        delete process.env.ATTACHMENT_PURGE_INTERVAL_MS;
+      } else {
+        process.env.ATTACHMENT_PURGE_INTERVAL_MS = previous;
+      }
+    }
+  });
+
+  it("ticks the purge on the interval and stops after destroy", async () => {
+    const previous = process.env.ATTACHMENT_PURGE_INTERVAL_MS;
+    vi.useFakeTimers();
+    try {
+      process.env.ATTACHMENT_PURGE_INTERVAL_MS = "1000";
+      const state: FakeState = {
+        liveRow: undefined,
+        purgeRows: [],
+        usedBytes: 0,
+        inserted: [],
+        updates: 0,
+        deletes: 0,
+        deletedIds: [],
+      };
+      const service = new AttachmentsService(
+        { db: fakeDatabase(state), onApplicationShutdown: async () => undefined } as unknown as DatabaseService,
+        {
+          getAuthenticatedActor: async () => undefined,
+          getActiveDevice: async () => undefined,
+        } as unknown as AuthService,
+        new MemoryStorage(),
+        CAPABILITY_KEY,
+      );
+      const spy = vi.spyOn(service, "purgeExpired").mockResolvedValue(0);
+      service.onModuleInit();
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(spy).toHaveBeenCalledTimes(1);
+      await service.onModuleDestroy();
+      await vi.advanceTimersByTimeAsync(5000);
+      expect(spy).toHaveBeenCalledTimes(1);
+      spy.mockRestore();
+    } finally {
+      vi.useRealTimers();
+      if (previous === undefined) {
+        delete process.env.ATTACHMENT_PURGE_INTERVAL_MS;
+      } else {
+        process.env.ATTACHMENT_PURGE_INTERVAL_MS = previous;
+      }
+    }
+  });
+});

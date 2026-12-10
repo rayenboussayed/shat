@@ -2,7 +2,7 @@ import type { NestFastifyApplication } from "@nestjs/platform-fastify";
 import { Test } from "@nestjs/testing";
 import { FastifyAdapter } from "@nestjs/platform-fastify";
 import { randomBytes, randomUUID } from "node:crypto";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { buildApp } from "../../src/app.js";
 import { AppModule } from "../../src/app.module.js";
@@ -11,6 +11,7 @@ import { DatabaseService } from "../../src/db/db.js";
 import { mailboxMessages, conversations, conversationMembers, deliveryReceipts } from "../../src/db/db.js";
 import {
   exceedsMailboxQuota,
+  MailboxService,
   MAILBOX_MAX_QUEUED_BYTES,
   MAILBOX_MAX_QUEUED_MESSAGES,
 } from "../../src/mailbox/mailbox.service.js";
@@ -448,6 +449,304 @@ describe("conversation access gate (single-join)", () => {
     await expect(checkConversationAccess(db, conversationId, validDeviceId, recipientDeviceId)).resolves.toBe(
       "recipient-not-member",
     );
+  });
+});
+
+describe("mailbox acknowledgement transaction branches", () => {
+  const ackDbFor = (options: {
+    message: {
+      id: string;
+      recipientDeviceId: string;
+      senderDeviceId: string;
+      status: string;
+    } | null;
+    receiptSelects: { id: string; state: string; receiptAt: Date }[][];
+    insertReturns: { id: string }[];
+  }): { service: MailboxService; writes: () => { updates: number; inserts: number } } => {
+    let receiptSelects = 0;
+    let updates = 0;
+    let inserts = 0;
+    const rowsWithFor = (rows: unknown[]): Promise<unknown[]> & { for: () => Promise<unknown[]> } =>
+      Object.assign(Promise.resolve(rows), { for: async () => rows });
+    const tx = {
+      select: () => ({
+        from: (table: unknown) => ({
+          where: () => ({
+            // Non-async so the returned promise also carries .for("update"),
+            // matching the lock chain the service calls on the message read.
+            limit: () => {
+              if (table === mailboxMessages) {
+                return rowsWithFor(options.message ? [options.message] : []);
+              }
+              if (table === deliveryReceipts) {
+                const rows = options.receiptSelects[receiptSelects] ?? [];
+                receiptSelects += 1;
+                return rowsWithFor(rows);
+              }
+              return rowsWithFor([]);
+            },
+          }),
+        }),
+      }),
+      update: () => ({
+        set: () => ({
+          where: async () => {
+            updates += 1;
+          },
+        }),
+      }),
+      insert: () => ({
+        values: () => {
+          inserts += 1;
+          return {
+            onConflictDoNothing: () => ({
+              returning: async () => options.insertReturns,
+            }),
+          };
+        },
+      }),
+    };
+    const db = {
+      transaction: async (callback: (txArg: typeof tx) => Promise<unknown>) => {
+        await callback(tx);
+        return undefined;
+      },
+    };
+    const service = new MailboxService(
+      { db, onApplicationShutdown: async () => undefined } as unknown as DatabaseService,
+      mockAuth as unknown as AuthService,
+    );
+    return { service, writes: () => ({ updates, inserts }) };
+  };
+
+  const ackHeaders = { authorization: `Bearer ${recipientToken}` };
+  const queuedMessage = {
+    id: randomUUID(),
+    recipientDeviceId,
+    senderDeviceId: validDeviceId,
+    status: "queued",
+  };
+
+  it("returns 404 when the message does not exist inside the transaction", async () => {
+    const { service, writes } = ackDbFor({ message: null, receiptSelects: [], insertReturns: [] });
+    const result = await service.ackMessage(ackHeaders, { id: randomUUID() }, { state: "delivered" });
+    expect(result.status).toBe(404);
+    expect(writes()).toEqual({ updates: 0, inserts: 0 });
+  });
+
+  it("returns 403 when the actor is not the recipient", async () => {
+    const { service, writes } = ackDbFor({
+      message: { ...queuedMessage, recipientDeviceId: randomUUID() },
+      receiptSelects: [],
+      insertReturns: [],
+    });
+    const result = await service.ackMessage(ackHeaders, { id: queuedMessage.id }, { state: "delivered" });
+    expect(result.status).toBe(403);
+    expect(writes()).toEqual({ updates: 0, inserts: 0 });
+  });
+
+  it("falls back to the conflicting receipt when the insert loses the race", async () => {
+    const conflictReceipt = { id: randomUUID(), state: "delivered", receiptAt: new Date() };
+    const { service } = ackDbFor({
+      message: queuedMessage,
+      receiptSelects: [[], [conflictReceipt]],
+      insertReturns: [],
+    });
+    const result = await service.ackMessage(ackHeaders, { id: queuedMessage.id }, { state: "delivered" });
+    expect(result.status).toBe(200);
+    expect(result.body).toMatchObject({ receipt: { id: conflictReceipt.id, state: "delivered" } });
+  });
+
+  it("returns 500 when no receipt can be read or inserted", async () => {
+    const { service, writes } = ackDbFor({
+      message: queuedMessage,
+      receiptSelects: [[], []],
+      insertReturns: [],
+    });
+    const result = await service.ackMessage(ackHeaders, { id: queuedMessage.id }, { state: "delivered" });
+    expect(result.status).toBe(500);
+    // Current semantics: the acked status update commits inside the
+    // transaction before receipt resolution, so a receipt failure still
+    // leaves the message acked. The mock cannot roll back; this asserts
+    // the write was attempted, documenting the behaviour.
+    expect(writes().updates).toBeGreaterThan(0);
+  });
+
+  it("inserts and returns a fresh receipt when none exists", async () => {
+    const insertedId = randomUUID();
+    const { service, writes } = ackDbFor({
+      message: queuedMessage,
+      receiptSelects: [[]],
+      insertReturns: [{ id: insertedId }],
+    });
+    const result = await service.ackMessage(ackHeaders, { id: queuedMessage.id }, { state: "read" });
+    expect(result.status).toBe(200);
+    expect(result.body).toMatchObject({ receipt: { id: insertedId, state: "read" } });
+    expect(writes().inserts).toBe(1);
+  });
+
+  it("upgrades an existing delivered receipt to read", async () => {
+    const existing = { id: randomUUID(), state: "delivered", receiptAt: new Date() };
+    const { service, writes } = ackDbFor({
+      message: queuedMessage,
+      receiptSelects: [[existing]],
+      insertReturns: [],
+    });
+    const result = await service.ackMessage(ackHeaders, { id: queuedMessage.id }, { state: "read" });
+    expect(result.status).toBe(200);
+    expect(result.body).toMatchObject({ receipt: { id: existing.id, state: "read" } });
+    // Message ack update plus receipt upgrade update.
+    expect(writes().updates).toBe(2);
+    expect(writes().inserts).toBe(0);
+  });
+});
+
+describe("expired mailbox sweep", () => {
+  const sweepServiceFor = (dueBatches: { id: string }[][], transitionedBatches: { id: string }[][]) => {
+    let updateCalls = 0;
+    let selects = 0;
+    const db = {
+      select: () => ({
+        from: () => ({
+          where: () => ({
+            orderBy: () => ({
+              limit: async () => {
+                const batch = dueBatches[selects] ?? [];
+                selects += 1;
+                return batch;
+              },
+            }),
+          }),
+        }),
+      }),
+      update: () => ({
+        set: () => ({
+          where: () => ({
+            returning: async () => {
+              const batch = transitionedBatches[updateCalls] ?? [];
+              updateCalls += 1;
+              return batch;
+            },
+          }),
+        }),
+      }),
+    };
+    const service = new MailboxService(
+      { db, onApplicationShutdown: async () => undefined } as unknown as DatabaseService,
+      mockAuth as unknown as AuthService,
+    );
+    return { service, updateCalls: () => updateCalls };
+  };
+
+  const ids = (count: number): { id: string }[] =>
+    Array.from({ length: count }, () => ({ id: randomUUID() }));
+
+  it("transitions the due batch and returns the transitioned count", async () => {
+    const fresh = sweepServiceFor([ids(2)], [ids(2)]);
+    await expect(fresh.service.sweepExpiredMessages(new Date())).resolves.toBe(2);
+    expect(fresh.updateCalls()).toBe(1);
+  });
+
+  it("returns zero without updating when nothing is due", async () => {
+    const fresh = sweepServiceFor([[]], []);
+    await expect(fresh.service.sweepExpiredMessages(new Date())).resolves.toBe(0);
+    expect(fresh.updateCalls()).toBe(0);
+  });
+
+  it("drains full batches until a short batch, bounded per run", async () => {
+    const drained = sweepServiceFor([ids(500), ids(2)], [ids(500), ids(2)]);
+    await expect(drained.service.sweepExpiredMessages(new Date())).resolves.toBe(502);
+    expect(drained.updateCalls()).toBe(2);
+
+    const capped = sweepServiceFor(
+      Array.from({ length: 25 }, () => ids(500)),
+      Array.from({ length: 25 }, () => ids(500)),
+    );
+    await expect(capped.service.sweepExpiredMessages(new Date())).resolves.toBe(10_000);
+    expect(capped.updateCalls()).toBe(20);
+  });
+
+  it("starts no timer when disabled and clears it on destroy", async () => {
+    const previous = process.env.MAILBOX_SWEEP_INTERVAL_MS;
+    try {
+      process.env.MAILBOX_SWEEP_INTERVAL_MS = "0";
+      const disabled = sweepServiceFor([[]], []).service;
+      disabled.onModuleInit();
+      expect((disabled as unknown as { sweepTimer?: unknown }).sweepTimer).toBeUndefined();
+
+      process.env.MAILBOX_SWEEP_INTERVAL_MS = "60000";
+      const enabled = sweepServiceFor([[]], []).service;
+      enabled.onModuleInit();
+      expect((enabled as unknown as { sweepTimer?: unknown }).sweepTimer).toBeDefined();
+      await enabled.onModuleDestroy();
+      expect((enabled as unknown as { sweepTimer?: unknown }).sweepTimer).toBeUndefined();
+    } finally {
+      if (previous === undefined) {
+        delete process.env.MAILBOX_SWEEP_INTERVAL_MS;
+      } else {
+        process.env.MAILBOX_SWEEP_INTERVAL_MS = previous;
+      }
+    }
+  });
+
+  it("ticks the sweep, skips overlapping ticks, and stops after destroy", async () => {
+    const previous = process.env.MAILBOX_SWEEP_INTERVAL_MS;
+    vi.useFakeTimers();
+    try {
+      process.env.MAILBOX_SWEEP_INTERVAL_MS = "1000";
+      const { service } = sweepServiceFor([[]], []);
+      let release: (count: number) => void = () => undefined;
+      const pending = new Promise<number>((resolve) => {
+        release = resolve;
+      });
+      const spy = vi.spyOn(service, "sweepExpiredMessages").mockImplementation(() => pending);
+      service.onModuleInit();
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(spy).toHaveBeenCalledTimes(1);
+      await vi.advanceTimersByTimeAsync(3000);
+      expect(spy).toHaveBeenCalledTimes(1);
+      release(0);
+      await Promise.resolve();
+      await Promise.resolve();
+      await service.onModuleDestroy();
+      await vi.advanceTimersByTimeAsync(5000);
+      expect(spy).toHaveBeenCalledTimes(1);
+      spy.mockRestore();
+    } finally {
+      vi.useRealTimers();
+      if (previous === undefined) {
+        delete process.env.MAILBOX_SWEEP_INTERVAL_MS;
+      } else {
+        process.env.MAILBOX_SWEEP_INTERVAL_MS = previous;
+      }
+    }
+  });
+
+  it("survives a failing sweep tick and runs again on the next tick", async () => {
+    const previous = process.env.MAILBOX_SWEEP_INTERVAL_MS;
+    vi.useFakeTimers();
+    try {
+      process.env.MAILBOX_SWEEP_INTERVAL_MS = "1000";
+      const { service } = sweepServiceFor([[]], []);
+      const spy = vi
+        .spyOn(service, "sweepExpiredMessages")
+        .mockRejectedValueOnce(new Error("db unavailable"))
+        .mockResolvedValue(0);
+      service.onModuleInit();
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(spy).toHaveBeenCalledTimes(1);
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(spy).toHaveBeenCalledTimes(2);
+      await service.onModuleDestroy();
+      spy.mockRestore();
+    } finally {
+      vi.useRealTimers();
+      if (previous === undefined) {
+        delete process.env.MAILBOX_SWEEP_INTERVAL_MS;
+      } else {
+        process.env.MAILBOX_SWEEP_INTERVAL_MS = previous;
+      }
+    }
   });
 });
 

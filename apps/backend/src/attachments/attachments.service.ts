@@ -5,6 +5,8 @@ import {
   InternalServerErrorException,
   Logger,
   NotFoundException,
+  type OnModuleDestroy,
+  type OnModuleInit,
   PayloadTooLargeException,
   UnauthorizedException,
 } from "@nestjs/common";
@@ -28,14 +30,19 @@ import type {
   SessionHeaders,
 } from "./schemas.ts";
 import { ATTACHMENT_STORAGE } from "./storage.ts";
+import { parseIntervalMs } from "../interval.ts";
 import type { AttachmentStorage } from "./storage.ts";
 
 const PURGE_BATCH_SIZE = 100;
+const DEFAULT_PURGE_INTERVAL_MS = 3_600_000;
+
 
 /** Attachment upload, capability, download, deletion and purge of ciphertext blobs. */
 @Injectable()
-export class AttachmentsService {
+export class AttachmentsService implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(AttachmentsService.name);
+  private purgeTimer: NodeJS.Timeout | undefined;
+  private purgeInFlight: Promise<number> | undefined;
 
   constructor(
     private readonly database: DatabaseService,
@@ -43,6 +50,39 @@ export class AttachmentsService {
     @Inject(ATTACHMENT_STORAGE) private readonly storage: AttachmentStorage,
     @Inject(ATTACHMENT_CAPABILITY_KEY) private readonly capabilityKey: Buffer,
   ) {}
+
+  /** Starts the periodic expired-attachment purge unless disabled by env. */
+  onModuleInit(): void {
+    const intervalMs = parseIntervalMs(process.env.ATTACHMENT_PURGE_INTERVAL_MS, DEFAULT_PURGE_INTERVAL_MS);
+    if (intervalMs === 0) {
+      return;
+    }
+    this.purgeTimer = setInterval(() => {
+      if (this.purgeInFlight !== undefined) {
+        return;
+      }
+      this.purgeInFlight = this.purgeExpired()
+        .catch((error: unknown) => {
+          this.logger.warn(
+            `attachment purge failed: ${error instanceof Error ? (error.stack ?? error.message) : String(error)}`,
+          );
+          return 0;
+        })
+        .finally(() => {
+          this.purgeInFlight = undefined;
+        });
+    }, intervalMs);
+    this.purgeTimer.unref();
+  }
+
+  /** Stops the purge timer and waits for any in-flight purge to finish. */
+  async onModuleDestroy(): Promise<void> {
+    if (this.purgeTimer !== undefined) {
+      clearInterval(this.purgeTimer);
+      this.purgeTimer = undefined;
+    }
+    await this.purgeInFlight?.catch(() => undefined);
+  }
 
   /**
    * Stores a ciphertext blob owned by the session's device after checking its size,
@@ -132,7 +172,8 @@ export class AttachmentsService {
   /**
    * Removes a batch of expired or deleted attachments in expiry order, blob first.
    * A blob that fails to remove leaves its row for the next run without holding back
-   * the rest of the batch. Intended to be called by a scheduler.
+   * the rest of the batch. Runs periodically via onModuleInit (see
+   * ATTACHMENT_PURGE_INTERVAL_MS) and is also called directly by tests.
    *
    * @returns The number of attachments purged in this batch.
    */

@@ -201,6 +201,43 @@ describe("Mailbox routes", () => {
     }
   });
 
+  it.skipIf(!databaseUrl)("sweeps expired queued messages without touching live ones", async () => {
+    if (!client) return;
+    const expiredId = randomUUID();
+    const liveId = randomUUID();
+    const ackedExpiredId = randomUUID();
+    await client.query(
+      `INSERT INTO mailbox_messages
+         (id, recipient_device_id, conversation_id, sender_device_id, envelope, enqueued_at, expires_at, status, acked_at)
+       VALUES
+         ($1, $4, NULL, $5, decode('01', 'hex'), now() - interval '2 hours', now() - interval '1 hour', 'queued', NULL),
+         ($2, $4, NULL, $5, decode('01', 'hex'), now(), now() + interval '1 hour', 'queued', NULL),
+         ($3, $4, NULL, $5, decode('01', 'hex'), now() - interval '2 hours', now() - interval '1 hour', 'acked', now())`,
+      [expiredId, liveId, ackedExpiredId, recipientDeviceId, actorDeviceId],
+    );
+    const { rows: dueRows } = await client.query(
+      `SELECT count(*)::int AS n FROM mailbox_messages WHERE status = 'queued' AND expires_at <= now()`,
+    );
+    const dueCount = dueRows[0]?.n as number;
+    const { MailboxService } = await import("../../src/mailbox/mailbox.service.ts");
+    const sweeps = app.get(MailboxService);
+    // Two concurrent sweeps must transition each due row exactly once
+    // between them: the guarded update re-checks status = 'queued', so
+    // deleting that guard would make the sum exceed the due count.
+    const [first, second] = await Promise.all([
+      sweeps.sweepExpiredMessages(),
+      sweeps.sweepExpiredMessages(),
+    ]);
+    expect(first + second).toBe(dueCount);
+    const { rows } = await client.query(`SELECT id, status FROM mailbox_messages WHERE id = ANY($1)`, [
+      [expiredId, liveId, ackedExpiredId],
+    ]);
+    const byId = new Map(rows.map((row: { id: string; status: string }) => [row.id, row.status]));
+    expect(byId.get(expiredId)).toBe("expired");
+    expect(byId.get(liveId)).toBe("queued");
+    expect(byId.get(ackedExpiredId)).toBe("acked");
+  });
+
   it.skipIf(!databaseUrl)("upgrades a delivered receipt to read without downgrading", async () => {
     const submitted = await app.inject({
       method: "POST",
