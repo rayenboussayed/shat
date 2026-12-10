@@ -67,6 +67,6 @@ The `npm audit` gate stays red on 3 moderate minimatch findings via
 - `.agent-swarm/research/S1-matrix.md` (registry-verified verdicts + doc URLs:
   nestjs.com, fastify.dev, react 19.3.1 release notes, vite changelog, expo
   SDK 58 changelog, vitest.dev migration, knip.dev blog).
-- S6 rollup commit `314a8a3`; stack pins in `.agent-swarm/CONVENTIONS.md`.
+- S6 rollup commit `314a8a3`; stack pins in `CONVENTIONS.md`.
 - Baseline: `.agent-swarm/BASELINE.md` (`npm audit --omit=dev` FAIL, 3
   moderate, pre-existing, no safe fix).

@@ -14,10 +14,9 @@ export default tseslint.config(
     ],
   },
   {
-    // S5a: JSX for new files only — existing createElement call sites stay
-    // (each carries a file-level freeze comment; see CONVENTIONS.md for the
-    // freeze list, the measurement behind the no-split verdict, and the
-    // accepted trade-offs). One Identifier selector covers every import and
+    // S5a: JSX for new files only. Existing createElement call sites stay
+    // (each carries a file-level freeze comment; CONVENTIONS.md lists the
+    // frozen files). One Identifier selector covers every import and
     // call shape: bare calls, React.createElement, namespace members, and
     // aliased imports all contain the createElement identifier. Mobile is
     // out of scope: its src has no createElement usage.
