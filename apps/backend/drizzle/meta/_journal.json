@@ -15,6 +15,13 @@
       "when": 1796897518677,
       "tag": "0002_dazzling_norrin_radd",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1796898003580,
+      "tag": "0003_brown_patriot",
+      "breakpoints": true
     }
   ]
 }

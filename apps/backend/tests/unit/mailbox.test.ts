@@ -88,17 +88,27 @@ const mockDb = {
   transaction: async (callback: (tx: unknown) => Promise<unknown>) => {
     const tx = {
       execute: async () => undefined,
-      insert: () => ({ values: async () => undefined }),
+      insert: () => ({
+        values: (value: { id?: string }) =>
+          Object.assign(Promise.resolve(undefined), {
+            onConflictDoNothing: () => ({
+              returning: async () => (value.id ? [{ id: value.id }] : []),
+            }),
+          }),
+      }),
       update: () => ({ set: () => ({ where: async () => undefined }) }),
       select: () => ({
         from: (table: unknown) => ({
           where: () => ({
-            limit: async () => {
-              if (table === mailboxMessages) return [mockMessageRow];
-              if (table === conversations) return [{ id: randomUUID() }];
-              if (table === conversationMembers) return [];
-              if (table === deliveryReceipts) return [];
-              return [];
+            limit: () => {
+              const rows = (async () => {
+                if (table === mailboxMessages) return [mockMessageRow];
+                if (table === conversations) return [{ id: randomUUID() }];
+                if (table === conversationMembers) return [];
+                if (table === deliveryReceipts) return [];
+                return [];
+              })();
+              return Object.assign(rows, { for: async () => rows });
             },
           }),
         }),

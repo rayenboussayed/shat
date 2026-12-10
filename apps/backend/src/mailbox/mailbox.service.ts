@@ -268,23 +268,28 @@ export class MailboxService {
     const db = this.database.db;
     const now = new Date();
 
-    const [message] = await db
-      .select()
-      .from(mailboxMessages)
-      .where(eq(mailboxMessages.id, params.id))
-      .limit(1);
-    if (!message) {
-      return { status: 404, body: publicErrorBody(404) };
-    }
-    if (message.recipientDeviceId !== actor.id) {
-      return { status: 403, body: publicErrorBody(403) };
-    }
-
     let receiptId = "";
     let receiptState: string = state;
     let receiptAt = now;
+    let messageMissing = false;
+    let wrongRecipient = false;
 
     await db.transaction(async (transaction) => {
+      const [message] = await transaction
+        .select()
+        .from(mailboxMessages)
+        .where(eq(mailboxMessages.id, params.id))
+        .limit(1)
+        .for("update");
+      if (!message) {
+        messageMissing = true;
+        return;
+      }
+      if (message.recipientDeviceId !== actor.id) {
+        wrongRecipient = true;
+        return;
+      }
+
       if (message.status !== "acked") {
         await transaction
           .update(mailboxMessages)
@@ -296,34 +301,56 @@ export class MailboxService {
         .from(deliveryReceipts)
         .where(eq(deliveryReceipts.messageId, params.id))
         .limit(1);
-      if (existingReceipt) {
-        receiptId = existingReceipt.id;
-        receiptState = existingReceipt.state;
+      let receipt = existingReceipt;
+      if (!receipt) {
+        const [insertedReceipt] = await transaction
+          .insert(deliveryReceipts)
+          .values({
+            id: randomUUID(),
+            messageId: params.id,
+            recipientDeviceId: message.recipientDeviceId,
+            senderDeviceId: message.senderDeviceId,
+            state,
+            receiptAt: now,
+            metadata: {},
+          })
+          .onConflictDoNothing({ target: deliveryReceipts.messageId })
+          .returning({ id: deliveryReceipts.id });
+        if (insertedReceipt) {
+          receiptId = insertedReceipt.id;
+        } else {
+          const [conflictReceipt] = await transaction
+            .select()
+            .from(deliveryReceipts)
+            .where(eq(deliveryReceipts.messageId, params.id))
+            .limit(1);
+          receipt = conflictReceipt;
+        }
+      }
+      if (receipt) {
+        receiptId = receipt.id;
+        receiptState = receipt.state;
         receiptAt =
-          existingReceipt.receiptAt instanceof Date
-            ? existingReceipt.receiptAt
-            : new Date(existingReceipt.receiptAt);
+          receipt.receiptAt instanceof Date
+            ? receipt.receiptAt
+            : new Date(receipt.receiptAt);
         if (receiptState === "delivered" && state === "read") {
           receiptState = "read";
           receiptAt = now;
           await transaction
             .update(deliveryReceipts)
             .set({ state: "read", receiptAt: now })
-            .where(eq(deliveryReceipts.id, existingReceipt.id));
+            .where(eq(deliveryReceipts.id, receipt.id));
         }
-      } else {
-        receiptId = randomUUID();
-        await transaction.insert(deliveryReceipts).values({
-          id: receiptId,
-          messageId: params.id,
-          recipientDeviceId: message.recipientDeviceId,
-          senderDeviceId: message.senderDeviceId,
-          state,
-          receiptAt: now,
-          metadata: {},
-        });
       }
     });
+
+    if (messageMissing) {
+      return { status: 404, body: publicErrorBody(404) };
+    }
+    if (wrongRecipient) {
+      return { status: 403, body: publicErrorBody(403) };
+    }
 
     if (!receiptId) {
       return { status: 500, body: { statusCode: 500, error: "Internal Server Error", message: "An unexpected error occurred" } };

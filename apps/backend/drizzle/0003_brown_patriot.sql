@@ -1,0 +1,1 @@
+CREATE UNIQUE INDEX "delivery_receipts_message_id_unique" ON "delivery_receipts" USING btree ("message_id");

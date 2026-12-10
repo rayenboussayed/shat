@@ -2,7 +2,7 @@ import type { NestFastifyApplication } from "@nestjs/platform-fastify";
 import { Test } from "@nestjs/testing";
 import { FastifyAdapter } from "@nestjs/platform-fastify";
 import { randomBytes, randomUUID } from "node:crypto";
-import { readFile } from "node:fs/promises";
+import { readdir, readFile } from "node:fs/promises";
 import { Pool, type PoolClient } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { insertSession } from "./db-helpers.ts";
@@ -34,11 +34,16 @@ describe("Mailbox routes", () => {
       await client.query(`CREATE SCHEMA "${schemaName}"`);
       schemaCreated = true;
       await client.query(`SET search_path TO "${schemaName}", public`);
-      const migration = await readFile(
-        new URL("../../drizzle/0001_initial_shat.sql", import.meta.url),
-        "utf8",
-      );
-      await client.query(migration);
+      // Apply every migration in filename order so this schema matches a
+      // migrated database, including the delivery_receipts unique index.
+      const migrationsDir = new URL("../../drizzle/", import.meta.url);
+      const migrationFiles = (await readdir(migrationsDir))
+        .filter((file) => file.endsWith(".sql"))
+        .sort();
+      for (const file of migrationFiles) {
+        const migration = await readFile(new URL(file, migrationsDir), "utf8");
+        await client.query(migration);
+      }
 
       await client.query(
         `INSERT INTO users (id, created_at, status) VALUES ($1, now(), 'active')`,
@@ -163,6 +168,39 @@ describe("Mailbox routes", () => {
     expect(second.statusCode).toBe(200);
   });
 
+  it.skipIf(!databaseUrl)("acks concurrently without duplicating the delivery receipt", async () => {
+    const submitted = await app.inject({
+      method: "POST",
+      url: "/mailbox",
+      headers: { authorization: `Bearer ${actorToken}` },
+      payload: {
+        recipientDeviceId,
+        envelope: Buffer.alloc(8, 4).toString("base64"),
+        expiry: new Date(Date.now() + 60_000).toISOString(),
+      },
+    });
+    expect(submitted.statusCode).toBe(201);
+    const messageId = submitted.json<{ messageId: string }>().messageId;
+    const ack = () =>
+      app.inject({
+        method: "POST",
+        url: `/mailbox/${messageId}/ack`,
+        headers: { authorization: `Bearer ${recipientToken}` },
+        payload: { state: "read" },
+      });
+    const [first, second] = await Promise.all([ack(), ack()]);
+    expect(first.statusCode).toBe(200);
+    expect(second.statusCode).toBe(200);
+    const firstReceipt = first.json<{ receipt: { id: string } }>().receipt;
+    const secondReceipt = second.json<{ receipt: { id: string } }>().receipt;
+    expect(secondReceipt.id).toBe(firstReceipt.id);
+    if (client) {
+      const { rows } = await client.query(`SELECT id FROM delivery_receipts WHERE message_id = $1`, [messageId]);
+      expect(rows).toHaveLength(1);
+      expect(rows[0]?.id).toBe(firstReceipt.id);
+    }
+  });
+
   it.skipIf(!databaseUrl)("upgrades a delivered receipt to read without downgrading", async () => {
     const submitted = await app.inject({
       method: "POST",
@@ -236,8 +274,11 @@ describe("Mailbox routes", () => {
       [rid],
     );
     const text = JSON.stringify(plan.rows[0]?.["QUERY PLAN"] ?? null);
-    expect(text).toContain("Index Scan");
-    expect(text).toContain("mailbox_messages_queued_recipient_enqueued_idx");
+    // Migration 0002 superseded the old queued index with the poll index
+    // (recipient, enqueued_at, id, expires_at); selecting only id makes
+    // it an index-only scan.
+    expect(text).toMatch(/Index (Only )?Scan/);
+    expect(text).toContain("mailbox_messages_poll_idx");
   });
 
   it.skipIf(!databaseUrl)("returns 413 when the recipient's queued quota is exhausted", async () => {

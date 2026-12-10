@@ -112,6 +112,23 @@ a self-signed key the operator generates and keeps outside the repository.
 
 - Migrations are generated with `make gen:migrations` and applied with
   `npm run db:migrate` (`make db-migrate`). `make db-reset` is destructive.
+- Before applying migration `0003` (unique index on
+  `delivery_receipts.message_id`), deduplicate any receipts the old
+  check-then-insert ack path created twice, keeping the most advanced
+  row per message, then verify no duplicates remain:
+
+  ```sql
+  DELETE FROM delivery_receipts WHERE ctid IN (
+    SELECT ctid FROM (
+      SELECT ctid, ROW_NUMBER() OVER (
+        PARTITION BY message_id
+        ORDER BY (state = 'read') DESC, receipt_at DESC
+      ) AS rn FROM delivery_receipts
+    ) ranked WHERE rn > 1
+  );
+  SELECT message_id, count(*) FROM delivery_receipts
+  GROUP BY message_id HAVING count(*) > 1;  -- must return no rows
+  ```
 - Postgres data lives in named volumes `shat-postgres-dev` / `shat-postgres-prod`.
 - Ciphertext attachment blobs live in `/var/lib/shat/attachments` in the
   production image (uid/gid 10001), backed by the named volume

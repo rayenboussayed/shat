@@ -13,6 +13,7 @@ import {
   text,
   timestamp,
   unique,
+  uniqueIndex,
   uuid,
 } from "drizzle-orm/pg-core";
 
@@ -198,6 +199,7 @@ export const deliveryReceipts = pgTable(
   },
   (table) => [
     check("delivery_receipts_state_check", sql`${table.state} IN ('delivered', 'read', 'failed')`),
+    uniqueIndex("delivery_receipts_message_id_unique").on(table.messageId),
     index("delivery_receipts_message_idx").on(table.messageId),
     index("delivery_receipts_sender_time_idx").on(table.senderDeviceId, table.receiptAt.desc()),
   ],
