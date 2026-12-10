@@ -108,6 +108,21 @@ The local Android release APK is
 `apps/mobile/android/app/build/outputs/apk/release/app-release.apk`, signed with
 a self-signed key the operator generates and keeps outside the repository.
 
+## Periodic cleanup
+
+The backend runs two in-process timers, each hourly by default and each
+skippable when a run is still in flight:
+
+- The mailbox sweep marks expired queued messages `expired`
+  (`MAILBOX_SWEEP_INTERVAL_MS`).
+- The attachment purge deletes expired blobs and rows
+  (`ATTACHMENT_PURGE_INTERVAL_MS`).
+
+Set either to `0` to disable it, for example when an external scheduler
+owns cleanup. Invalid values fall back to the one hour default. With
+several replicas each one sweeps, which is safe because both operations
+re-check state before writing.
+
 ## Database and backups
 
 - Migrations are generated with `make gen:migrations` and applied with
