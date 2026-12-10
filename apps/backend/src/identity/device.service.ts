@@ -134,7 +134,7 @@ export class DeviceService {
     };
   }
 
-  /** Lists devices for the authenticated owner. */
+  /** Lists up to 100 devices for the authenticated owner, defaulting to 50. */
   async listDevices(headers: SessionHeaders, query: DevicesQuery): Promise<IdentityResult> {
     const actor = await this.auth.getAuthenticatedActor(headers);
     if (!actor) {
@@ -155,7 +155,8 @@ export class DeviceService {
       })
       .from(devices)
       .where(eq(devices.userId, query.userId))
-      .orderBy(devices.createdAt);
+      .orderBy(devices.createdAt)
+      .limit(Math.min(Math.max(query.limit ?? 50, 1), 100));
 
     return { status: 200, body: { devices: result } };
   }

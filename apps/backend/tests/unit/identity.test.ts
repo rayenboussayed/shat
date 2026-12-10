@@ -178,6 +178,45 @@ describe("Identity and prekey routes", () => {
   });
 
   describe.skipIf(!databaseUrl)("database-backed identity and prekey routes", () => {
+    it("bounds device listings while leaving small default listings unchanged", async () => {
+      const defaultListing = await app.inject({
+        method: "GET",
+        url: `/identity/devices?userId=${userId}`,
+        headers: { "x-session-token": actorToken },
+      });
+      const maximumListing = await app.inject({
+        method: "GET",
+        url: `/identity/devices?userId=${userId}&limit=100`,
+        headers: { "x-session-token": actorToken },
+      });
+      const limitedListing = await app.inject({
+        method: "GET",
+        url: `/identity/devices?userId=${userId}&limit=1`,
+        headers: { "x-session-token": actorToken },
+      });
+      const overLimitListing = await app.inject({
+        method: "GET",
+        url: `/identity/devices?userId=${userId}&limit=101`,
+        headers: { "x-session-token": actorToken },
+      });
+      const zeroLimitListing = await app.inject({
+        method: "GET",
+        url: `/identity/devices?userId=${userId}&limit=0`,
+        headers: { "x-session-token": actorToken },
+      });
+
+      expect(defaultListing.statusCode).toBe(200);
+      expect(maximumListing.statusCode).toBe(200);
+      expect(limitedListing.statusCode).toBe(200);
+      expect(defaultListing.json().devices).toHaveLength(maximumListing.json().devices.length);
+      expect(limitedListing.json().devices).toHaveLength(1);
+      expect(limitedListing.json().devices[0]?.deviceId).toBe(
+        defaultListing.json().devices[0]?.deviceId,
+      );
+      expect(overLimitListing.statusCode).toBe(400);
+      expect(zeroLimitListing.statusCode).toBe(400);
+    });
+
     it("rejects enrollment for an account other than the configured owner", async () => {
       const response = await app.inject({
         method: "POST",

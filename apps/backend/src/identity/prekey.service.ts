@@ -240,7 +240,11 @@ export class PrekeyService {
     };
   }
 
-  /** Returns the latest unexpired signed prekey for a device. */
+  /**
+   * Returns the latest unexpired signed prekey for any active target device to an authenticated
+   * caller. This cross-device public-key directory enables clients to start conversations;
+   * one-time prekey claims remain restricted to the same user.
+   */
   async getSignedPrekey(
     headers: SessionHeaders,
     query: DeviceQuery,

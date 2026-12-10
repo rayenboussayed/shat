@@ -6,7 +6,7 @@ import {
 } from "@nestjs/common";
 import type { CanActivate, ExecutionContext } from "@nestjs/common";
 import type { FastifyRequest } from "fastify";
-import { matchesUtf8 } from "../secrets.ts";
+import { matchesSecret } from "../secrets.ts";
 import { ADMIN_CONFIG } from "./admin.config.ts";
 import type { AdminConfig } from "./admin.config.ts";
 
@@ -29,7 +29,7 @@ export class AdminGuard implements CanActivate {
     }
     const request = context.switchToHttp().getRequest<FastifyRequest>();
     const presented = request.headers[ADMIN_TOKEN_HEADER];
-    if (typeof presented !== "string" || !matchesUtf8(presented, expected)) {
+    if (typeof presented !== "string" || !matchesSecret(presented, expected)) {
       throw new UnauthorizedException("Authentication is required");
     }
     return true;

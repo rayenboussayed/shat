@@ -20,6 +20,15 @@ import {
   signedPrekeyBodySchema,
   oneTimePrekeyBodySchema,
   claimPrekeyBodySchema,
+  deviceCreateResponseSchema,
+  devicesResponseSchema,
+  deviceRevokeResponseSchema,
+  deviceResponseSchema,
+  identityErrorResponseSchema,
+  oneTimePrekeyClaimResponseSchema,
+  oneTimePrekeysPublishResponseSchema,
+  signedPrekeyPublishResponseSchema,
+  signedPrekeyResponseSchema,
 } from "./schemas.ts";
 
 type BodyRequest<B, H = SessionHeaders> = FastifyRequest<{ Body: B; Headers: H }>;
@@ -36,7 +45,19 @@ export class IdentityController {
 
   /** Enrolls a device under the configured bootstrap account. */
   @Post("identity/devices")
-  @RouteSchema({ body: deviceCreateBodySchema })
+  @RouteSchema({
+    body: deviceCreateBodySchema,
+    response: {
+      201: deviceCreateResponseSchema,
+      400: identityErrorResponseSchema,
+      401: identityErrorResponseSchema,
+      403: identityErrorResponseSchema,
+      404: identityErrorResponseSchema,
+      409: identityErrorResponseSchema,
+      500: identityErrorResponseSchema,
+      503: identityErrorResponseSchema,
+    },
+  })
   async createDevice(
     @Req() request: BodyRequest<DeviceBody>,
     @Res() reply: FastifyReply,
@@ -45,9 +66,18 @@ export class IdentityController {
     await reply.code(result.status).send(result.body);
   }
 
-  /** Lists the devices belonging to a user. */
+  /** Lists the authenticated user's devices; limit defaults to 50 and is capped at 100. */
   @Get("identity/devices")
-  @RouteSchema({ querystring: devicesQuerySchema })
+  @RouteSchema({
+    querystring: devicesQuerySchema,
+    response: {
+      200: devicesResponseSchema,
+      400: identityErrorResponseSchema,
+      401: identityErrorResponseSchema,
+      403: identityErrorResponseSchema,
+      500: identityErrorResponseSchema,
+    },
+  })
   async listDevices(
     @Req() request: QueryRequest<DevicesQuery>,
     @Res() reply: FastifyReply,
@@ -58,7 +88,18 @@ export class IdentityController {
 
   /** Revokes a device and its sessions. */
   @Post("identity/devices/:deviceId/revoke")
-  @RouteSchema({ params: deviceParamsSchema })
+  @RouteSchema({
+    params: deviceParamsSchema,
+    response: {
+      200: deviceRevokeResponseSchema,
+      400: identityErrorResponseSchema,
+      401: identityErrorResponseSchema,
+      403: identityErrorResponseSchema,
+      404: identityErrorResponseSchema,
+      409: identityErrorResponseSchema,
+      500: identityErrorResponseSchema,
+    },
+  })
   async revokeDevice(
     @Req() request: ParamsRequest<DeviceParams>,
     @Res() reply: FastifyReply,
@@ -69,7 +110,17 @@ export class IdentityController {
 
   /** Returns one device and its identity key. */
   @Get("identity/device")
-  @RouteSchema({ querystring: deviceQuerySchema })
+  @RouteSchema({
+    querystring: deviceQuerySchema,
+    response: {
+      200: deviceResponseSchema,
+      400: identityErrorResponseSchema,
+      401: identityErrorResponseSchema,
+      403: identityErrorResponseSchema,
+      404: identityErrorResponseSchema,
+      500: identityErrorResponseSchema,
+    },
+  })
   async getDevice(
     @Req() request: QueryRequest<DeviceQuery>,
     @Res() reply: FastifyReply,
@@ -80,7 +131,15 @@ export class IdentityController {
 
   /** Publishes the current signed prekey for the authenticated device. */
   @Post("prekeys/publish")
-  @RouteSchema({ body: signedPrekeyBodySchema })
+  @RouteSchema({
+    body: signedPrekeyBodySchema,
+    response: {
+      201: signedPrekeyPublishResponseSchema,
+      400: identityErrorResponseSchema,
+      401: identityErrorResponseSchema,
+      500: identityErrorResponseSchema,
+    },
+  })
   async publishSignedPrekey(
     @Req() request: BodyRequest<PrekeyBody>,
     @Res() reply: FastifyReply,
@@ -91,7 +150,15 @@ export class IdentityController {
 
   /** Publishes a bounded batch of one-time prekeys. */
   @Post("prekeys/one-time")
-  @RouteSchema({ body: oneTimePrekeyBodySchema })
+  @RouteSchema({
+    body: oneTimePrekeyBodySchema,
+    response: {
+      201: oneTimePrekeysPublishResponseSchema,
+      400: identityErrorResponseSchema,
+      401: identityErrorResponseSchema,
+      500: identityErrorResponseSchema,
+    },
+  })
   async publishOneTimePrekeys(
     @Req() request: BodyRequest<OneTimePrekeyBody>,
     @Res() reply: FastifyReply,
@@ -102,7 +169,17 @@ export class IdentityController {
 
   /** Atomically claims one one-time prekey for a recipient. */
   @Post("prekeys/claim")
-  @RouteSchema({ body: claimPrekeyBodySchema })
+  @RouteSchema({
+    body: claimPrekeyBodySchema,
+    response: {
+      200: oneTimePrekeyClaimResponseSchema,
+      400: identityErrorResponseSchema,
+      401: identityErrorResponseSchema,
+      403: identityErrorResponseSchema,
+      404: identityErrorResponseSchema,
+      500: identityErrorResponseSchema,
+    },
+  })
   async claimOneTimePrekey(
     @Req() request: BodyRequest<DeviceQuery>,
     @Res() reply: FastifyReply,
@@ -111,9 +188,22 @@ export class IdentityController {
     await reply.code(result.status).send(result.body);
   }
 
-  /** Returns the latest signed prekey for a device. */
+  /**
+   * Returns a device's latest signed prekey to any authenticated caller with an active target.
+   * This cross-device lookup is the public-key directory used to start conversations; unlike
+   * one-time prekey claims, it is not restricted to the caller's user.
+   */
   @Get("prekeys/signed")
-  @RouteSchema({ querystring: deviceQuerySchema })
+  @RouteSchema({
+    querystring: deviceQuerySchema,
+    response: {
+      200: signedPrekeyResponseSchema,
+      400: identityErrorResponseSchema,
+      401: identityErrorResponseSchema,
+      404: identityErrorResponseSchema,
+      500: identityErrorResponseSchema,
+    },
+  })
   async getSignedPrekey(
     @Req() request: QueryRequest<DeviceQuery>,
     @Res() reply: FastifyReply,
