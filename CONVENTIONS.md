@@ -75,7 +75,8 @@ refactor agent needs, and links instead of restating those two.
 
 ## Frozen createElement files
 
-Sixteen files predate the JSX rule and carry a file-level freeze comment.
+Fifteen files predate the JSX rule and carry a file-level freeze comment.
+(`SafetyNumberPanel.tsx` migrated to JSX first, as the pilot.)
 The eslint `no-restricted-syntax` rule on the `createElement` identifier
 covers new files under `apps/web` and `apps/dashboard`, and mobile tests
 sit outside it. Leave frozen files alone unless a change rewrites a large
@@ -94,7 +95,6 @@ Web: `apps/web/src/main.tsx`, `apps/web/src/routes/__root.tsx`,
 `apps/web/src/components/ConversationList.tsx`,
 `apps/web/src/components/MailboxPoll.tsx`,
 `apps/web/src/components/MessageComposer.tsx`,
-`apps/web/src/components/SafetyNumberPanel.tsx`,
 `apps/web/tests/unit/messaging.test.tsx`, `apps/web/tests/unit/shell.test.tsx`.
 
 ## Tests and gates

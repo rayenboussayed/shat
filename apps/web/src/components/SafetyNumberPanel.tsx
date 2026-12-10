@@ -1,6 +1,5 @@
-/* eslint-disable no-restricted-syntax -- S5a freeze: existing createElement call sites stay; JSX enforced for new files only. */
-import { createElement } from "react";
 import * as stylex from "@stylexjs/stylex";
+
 import { tokens } from "../styles/tokens.stylex.ts";
 
 const styles = stylex.create({
@@ -30,19 +29,13 @@ const styles = stylex.create({
  * @returns The rendered safety-number panel.
  */
 export function SafetyNumberPanel() {
-  return createElement(
-    "section",
-    { ...stylex.props(styles.panel), "aria-label": "Safety number" },
-    createElement("h2", { ...stylex.props(styles.title) }, "Safety number"),
-    createElement(
-      "p",
-      null,
-      "Device identity is not yet verified. Verification is not implemented in this build.",
-    ),
-    createElement(
-      "p",
-      { ...stylex.props(styles.status), role: "status" },
-      "Status: unverified",
-    ),
+  return (
+    <section {...stylex.props(styles.panel)} aria-label="Safety number">
+      <h2 {...stylex.props(styles.title)}>Safety number</h2>
+      <p>Device identity is not yet verified. Verification is not implemented in this build.</p>
+      <p {...stylex.props(styles.status)} role="status">
+        Status: unverified
+      </p>
+    </section>
   );
 }

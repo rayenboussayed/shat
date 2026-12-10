@@ -138,7 +138,7 @@ same runner when the toolchain changes.
 
 New UI code must use JSX: an `error`-level `no-restricted-syntax` rule on the
 `createElement` identifier covers new files under `apps/web` and
-`apps/dashboard` (`src` and `tests`); the 16 pre-existing files each carry a
+`apps/dashboard` (`src` and `tests`); the 15 pre-existing files each carry a
 file-level freeze comment and stay as-is (verify with
 `git grep -l createElement -- apps/web apps/dashboard`; mobile is out of scope
 and intentionally not frozen). A heavily
