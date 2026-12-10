@@ -164,9 +164,6 @@ export const mailboxMessages = pgTable(
       "mailbox_messages_status_check",
       sql`${table.status} IN ('queued', 'delivered', 'acked', 'expired', 'dead')`,
     ),
-    index("mailbox_messages_queued_recipient_enqueued_idx")
-      .on(table.recipientDeviceId, table.status, table.enqueuedAt)
-      .where(sql`${table.status} = 'queued'`),
     index("mailbox_messages_expiry_nonterminal_idx")
       .on(table.expiresAt)
       .where(sql`${table.status} NOT IN ('acked', 'expired', 'dead')`),
@@ -200,7 +197,6 @@ export const deliveryReceipts = pgTable(
   (table) => [
     check("delivery_receipts_state_check", sql`${table.state} IN ('delivered', 'read', 'failed')`),
     uniqueIndex("delivery_receipts_message_id_unique").on(table.messageId),
-    index("delivery_receipts_message_idx").on(table.messageId),
     index("delivery_receipts_sender_time_idx").on(table.senderDeviceId, table.receiptAt.desc()),
   ],
 );

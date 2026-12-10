@@ -22,6 +22,13 @@
       "when": 1796898003580,
       "tag": "0003_brown_patriot",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1796900820921,
+      "tag": "0004_long_excalibur",
+      "breakpoints": true
     }
   ]
 }

@@ -136,6 +136,35 @@ a self-signed key the operator generates and keeps outside the repository.
   path without a volume: `/tmp` and the image filesystem are discarded on
   recreate. Local dev persists blobs under the bind-mounted `var/` directory
   and does not need a separate volume. Include this volume in backups.
+- Existing databases that applied `0001_initial_shat.sql` before the
+  drizzle journal existed have no row in `__drizzle_migrations`, so a first
+  `db:migrate` would try to replay 0001 and fail on existing tables.
+  Baseline such a database once, with the backend stopped: confirm the
+  baseline tables exist, then record the migration by inserting the
+  journal timestamp (`when` for `0001_initial_shat` in
+  `apps/backend/drizzle/meta/_journal.json`) as `created_at`, with any
+  hash value, for example:
+
+  ```sql
+  CREATE SCHEMA IF NOT EXISTS drizzle;
+  CREATE TABLE IF NOT EXISTS "drizzle"."__drizzle_migrations" (
+    id SERIAL PRIMARY KEY, hash text NOT NULL, created_at bigint
+  );
+  INSERT INTO "drizzle"."__drizzle_migrations" (hash, created_at)
+  VALUES ('baseline-0001', 1796895027106);
+  ```
+
+  The migrator keeps its table in the `drizzle` schema, so the row must
+  land there, not in `public`. Verify with
+  `SELECT created_at FROM "drizzle"."__drizzle_migrations";` that only the
+  baseline row is present, then run `db:migrate` for later migrations.
+  Fresh databases skip this step and apply every migration in order.
+- Apply migrations before rolling the backend, with the old backend
+  stopped. The 0003 dedupe above is only race-free while no old instance
+  can write receipts, and the new ack path requires the 0003 unique index
+  to exist (`ON CONFLICT` inference fails without it). Order: stop backend,
+  back up, dedupe receipts, baseline if needed, `db:migrate`, start the
+  new backend.
 - Before any migration or deploy, take a logical backup, for example
   `docker compose -f infrastructure/docker/compose.production.yaml exec -T postgres \
   pg_dump -U "$POSTGRES_USER" "$POSTGRES_DB" > backup.sql`. Verify the dump is
@@ -150,7 +179,11 @@ a self-signed key the operator generates and keeps outside the repository.
 
 1. Set `SHAT_IMAGE_TAG` to the previous known-good immutable tag and redeploy
    the production Compose stack (`up -d`); Compose replaces changed images.
-   Never use a mutable `latest` tag as a rollback target.
+   Never use a mutable `latest` tag as a rollback target. The three app
+   services set `pull_policy: always`, so `up` pulls that exact pushed
+   artifact: the registry must be reachable and the tag pushed. A purely
+   local build cannot be redeployed offline under this policy; for a local
+   smoke test after `compose build`, run `up -d --pull never` instead.
 2. Do **not** assume an automatic database rollback: schema changes are forward
    only. If a deploy changed the schema, restore the pre-deploy `pg_dump` into a
    stopped Postgres instance before starting the older app image.

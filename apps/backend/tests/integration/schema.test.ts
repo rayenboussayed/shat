@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { readFile } from "node:fs/promises";
+import { readdir, readFile } from "node:fs/promises";
 import { Pool, type PoolClient } from "pg";
 import { describe, expect, it } from "vitest";
 
@@ -25,9 +25,10 @@ const requiredIndexes = [
   "one_time_prekeys_device_key_unique",
   "one_time_prekeys_unclaimed_device_created_idx",
   "signed_prekeys_device_expiry_created_idx",
-  "mailbox_messages_queued_recipient_enqueued_idx",
+  "mailbox_messages_poll_idx",
+  "mailbox_messages_dedup_sender_recipient_conversation_idx",
   "mailbox_messages_expiry_nonterminal_idx",
-  "delivery_receipts_message_idx",
+  "delivery_receipts_message_id_unique",
   "delivery_receipts_sender_time_idx",
   "sessions_token_hash_unique",
   "audit_events_time_idx",
@@ -49,11 +50,15 @@ describe.skipIf(!databaseUrl)("PostgreSQL schema compliance and query plans", ()
       schemaCreated = true;
       await client.query(`SET search_path TO "${schemaName}", public`);
 
-      const migration = await readFile(
-        new URL("../../drizzle/0001_initial_shat.sql", import.meta.url),
-        "utf8",
-      );
-      await client.query(migration);
+      // Apply the full migration chain in order, not only the 0001
+      // baseline, so index assertions guard the contracted schema.
+      const drizzleDir = new URL("../../drizzle/", import.meta.url);
+      const migrationFiles = (await readdir(drizzleDir))
+        .filter((name) => name.endsWith(".sql"))
+        .sort();
+      for (const name of migrationFiles) {
+        await client.query(await readFile(new URL(name, drizzleDir), "utf8"));
+      }
 
       const tableResult = await client.query<{ table_name: string }>(
         `SELECT table_name
@@ -159,8 +164,8 @@ describe.skipIf(!databaseUrl)("PostgreSQL schema compliance and query plans", ()
         [recipientDeviceId],
       );
       const mailboxPlanText = JSON.stringify(mailboxPlan.rows[0]?.["QUERY PLAN"] ?? null);
-      expect(mailboxPlanText).toContain("Index Scan");
-      expect(mailboxPlanText).toContain("mailbox_messages_queued_recipient_enqueued_idx");
+      expect(mailboxPlanText).toMatch(/Index (Only )?Scan/);
+      expect(mailboxPlanText).toContain("mailbox_messages_poll_idx");
 
       const prekeyClaimPlan = await client.query<{ "QUERY PLAN": unknown }>(
         `EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON)
