@@ -32,6 +32,10 @@ revisit trigger. The authoritative list of required topics is
 - [0010 Stay on current dependency majors](0010-stay-on-current-majors.md) —
   S1 verdict: every major line is already the latest stable, so S6 is a
   patch/minor rollup only, with revisit triggers per held-back line.
+- [0011 Refactor gates](0011-refactor-gates.md) — drizzle journal
+  reconstruction at the 0001 baseline, authenticated cross-device
+  signed-prekey directory behaviour, perf baseline policy, and removal
+  of the disabled `expo-updates` dependency.
 
 ## Required topics decided without a standalone ADR file
 
