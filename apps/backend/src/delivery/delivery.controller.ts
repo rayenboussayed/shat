@@ -3,7 +3,8 @@ import { RouteSchema } from "@nestjs/platform-fastify";
 import type { FastifyReply, FastifyRequest } from "fastify";
 import { DeliveryService } from "./delivery.service.ts";
 import type { DeliveryReceiptsQuery, SessionHeaders } from "../mailbox/schemas.ts";
-import { deliveryReceiptsQuerySchema } from "../mailbox/schemas.ts";
+import { publicErrorResponseSchema } from "../http-schemas.ts";
+import { deliveryReceiptsQuerySchema, deliveryReceiptsResponseSchema } from "../mailbox/schemas.ts";
 
 type QueryRequest<Q> = FastifyRequest<{ Querystring: Q; Headers: SessionHeaders }>;
 
@@ -14,7 +15,14 @@ export class DeliveryController {
 
   /** Lists delivery receipts for envelopes the actor sent. */
   @Get("delivery/receipts")
-  @RouteSchema({ querystring: deliveryReceiptsQuerySchema })
+  @RouteSchema({
+    querystring: deliveryReceiptsQuerySchema,
+    response: {
+      200: deliveryReceiptsResponseSchema,
+      400: publicErrorResponseSchema,
+      401: publicErrorResponseSchema,
+    },
+  })
   async listReceipts(
     @Req() request: QueryRequest<DeliveryReceiptsQuery>,
     @Res() reply: FastifyReply,

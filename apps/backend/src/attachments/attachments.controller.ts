@@ -10,8 +10,11 @@ import type {
   AttachmentParams,
   SessionHeaders,
 } from "./schemas.ts";
+import { publicErrorResponseSchema } from "../http-schemas.ts";
 import {
+  attachmentCapabilityResponseSchema,
   attachmentCreateBodySchema,
+  attachmentCreatedResponseSchema,
   attachmentDownloadQuerySchema,
   attachmentParamsSchema,
 } from "./schemas.ts";
@@ -27,7 +30,16 @@ export class AttachmentsController {
 
   /** Uploads a ciphertext blob owned by the session's device. */
   @Post()
-  @RouteSchema({ body: attachmentCreateBodySchema })
+  @RouteSchema({
+    body: attachmentCreateBodySchema,
+    response: {
+      201: attachmentCreatedResponseSchema,
+      400: publicErrorResponseSchema,
+      401: publicErrorResponseSchema,
+      413: publicErrorResponseSchema,
+      500: publicErrorResponseSchema,
+    },
+  })
   create(
     @Req() request: SessionRequest<{ Body: AttachmentCreateBody }>,
   ): Promise<AttachmentCreated> {
@@ -50,7 +62,16 @@ export class AttachmentsController {
 
   /** Issues a short-lived download capability for an attachment the caller owns. */
   @Get(":id")
-  @RouteSchema({ params: attachmentParamsSchema })
+  @RouteSchema({
+    params: attachmentParamsSchema,
+    response: {
+      200: attachmentCapabilityResponseSchema,
+      400: publicErrorResponseSchema,
+      401: publicErrorResponseSchema,
+      404: publicErrorResponseSchema,
+      500: publicErrorResponseSchema,
+    },
+  })
   capability(
     @Req() request: SessionRequest<{ Params: AttachmentParams }>,
   ): Promise<AttachmentCapability> {

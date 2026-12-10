@@ -7,8 +7,11 @@ import type {
   ConversationsQuery,
   SessionHeaders,
 } from "./schemas.ts";
+import { publicErrorResponseSchema } from "../http-schemas.ts";
 import {
   conversationCreateBodySchema,
+  conversationCreateResponseSchema,
+  conversationsListResponseSchema,
   conversationsQuerySchema,
 } from "./schemas.ts";
 
@@ -22,7 +25,15 @@ export class ConversationsController {
 
   /** Creates a direct conversation. */
   @Post("conversations")
-  @RouteSchema({ body: conversationCreateBodySchema })
+  @RouteSchema({
+    body: conversationCreateBodySchema,
+    response: {
+      201: conversationCreateResponseSchema,
+      400: publicErrorResponseSchema,
+      401: publicErrorResponseSchema,
+      404: publicErrorResponseSchema,
+    },
+  })
   async createConversation(
     @Req() request: BodyRequest<ConversationCreateBody>,
     @Res() reply: FastifyReply,
@@ -33,7 +44,14 @@ export class ConversationsController {
 
   /** Lists conversations for the actor's device. */
   @Get("conversations")
-  @RouteSchema({ querystring: conversationsQuerySchema })
+  @RouteSchema({
+    querystring: conversationsQuerySchema,
+    response: {
+      200: conversationsListResponseSchema,
+      400: publicErrorResponseSchema,
+      401: publicErrorResponseSchema,
+    },
+  })
   async listConversations(
     @Req() request: QueryRequest<ConversationsQuery>,
     @Res() reply: FastifyReply,

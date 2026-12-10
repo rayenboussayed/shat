@@ -9,10 +9,14 @@ import type {
   MailboxQuery,
   SessionHeaders,
 } from "./schemas.ts";
+import { publicErrorResponseSchema } from "../http-schemas.ts";
 import {
   mailboxAckBodySchema,
   mailboxAckParamsSchema,
+  mailboxAckResponseSchema,
   mailboxCreateBodySchema,
+  mailboxCreateResponseSchema,
+  mailboxPollResponseSchema,
   mailboxQuerySchema,
 } from "./schemas.ts";
 
@@ -25,7 +29,18 @@ export class MailboxController {
 
   /** Submits a ciphertext envelope. */
   @Post("mailbox")
-  @RouteSchema({ body: mailboxCreateBodySchema })
+  @RouteSchema({
+    body: mailboxCreateBodySchema,
+    response: {
+      201: mailboxCreateResponseSchema,
+      400: publicErrorResponseSchema,
+      401: publicErrorResponseSchema,
+      403: publicErrorResponseSchema,
+      404: publicErrorResponseSchema,
+      413: publicErrorResponseSchema,
+      500: publicErrorResponseSchema,
+    },
+  })
   async createMessage(
     @Req() request: BodyRequest<MailboxCreateBody>,
     @Res() reply: FastifyReply,
@@ -36,7 +51,14 @@ export class MailboxController {
 
   /** Polls queued envelopes for the recipient device. */
   @Get("mailbox")
-  @RouteSchema({ querystring: mailboxQuerySchema })
+  @RouteSchema({
+    querystring: mailboxQuerySchema,
+    response: {
+      200: mailboxPollResponseSchema,
+      400: publicErrorResponseSchema,
+      401: publicErrorResponseSchema,
+    },
+  })
   async pollMessages(
     @Req() request: QueryRequest<MailboxQuery>,
     @Res() reply: FastifyReply,
@@ -47,7 +69,18 @@ export class MailboxController {
 
   /** Acknowledges a mailbox message. */
   @Post("mailbox/:id/ack")
-  @RouteSchema({ params: mailboxAckParamsSchema, body: mailboxAckBodySchema })
+  @RouteSchema({
+    params: mailboxAckParamsSchema,
+    body: mailboxAckBodySchema,
+    response: {
+      200: mailboxAckResponseSchema,
+      400: publicErrorResponseSchema,
+      401: publicErrorResponseSchema,
+      403: publicErrorResponseSchema,
+      404: publicErrorResponseSchema,
+      500: publicErrorResponseSchema,
+    },
+  })
   async ackMessage(
     @Req()
     request: FastifyRequest<{

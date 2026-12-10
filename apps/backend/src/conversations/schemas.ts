@@ -1,3 +1,4 @@
+import { dateTimeResponseSchema } from "../http-schemas.ts";
 import { uuidSchema } from "../uuid.ts";
 
 /** JSON Schema for creating a direct conversation. */
@@ -31,3 +32,39 @@ export interface ConversationsQuery {
 
 /** Authentication headers accepted by conversation routes. */
 export type SessionHeaders = import("../identity/schemas.ts").SessionHeaders;
+
+/** JSON Schema for one conversation in list responses. */
+const conversationResponseSchema = {
+  type: "object",
+  properties: {
+    id: uuidSchema,
+    kind: { type: "string", enum: ["direct", "group"] },
+    createdAt: dateTimeResponseSchema,
+    members: { type: "array", items: uuidSchema },
+  },
+  required: ["id", "kind", "createdAt", "members"],
+  additionalProperties: false,
+} as const;
+
+/** JSON Schema for a successful conversation creation response. */
+export const conversationCreateResponseSchema = {
+  type: "object",
+  properties: {
+    conversationId: uuidSchema,
+    kind: { type: "string", enum: ["direct", "group"] },
+    createdAt: dateTimeResponseSchema,
+    members: { type: "array", items: uuidSchema },
+  },
+  required: ["conversationId", "kind", "createdAt", "members"],
+  additionalProperties: false,
+} as const;
+
+/** JSON Schema for a successful conversation listing response. */
+export const conversationsListResponseSchema = {
+  type: "object",
+  properties: {
+    conversations: { type: "array", items: conversationResponseSchema },
+  },
+  required: ["conversations"],
+  additionalProperties: false,
+} as const;

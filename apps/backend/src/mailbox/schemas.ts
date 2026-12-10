@@ -1,4 +1,5 @@
 import { base64Schema } from "../encoding.ts";
+import { dateTimeResponseSchema } from "../http-schemas.ts";
 import { uuidSchema } from "../uuid.ts";
 
 /** Loose base64 string bounds; exact byte lengths are checked in services. */
@@ -85,3 +86,113 @@ export interface DeliveryReceiptsQuery {
 
 /** Authentication headers accepted by mailbox routes. */
 export type SessionHeaders = import("../identity/schemas.ts").SessionHeaders;
+
+/** JSON Schema for one mailbox message in create and poll responses. */
+const mailboxMessageResponseSchema = {
+  type: "object",
+  properties: {
+    id: uuidSchema,
+    recipientDeviceId: uuidSchema,
+    conversationId: { anyOf: [uuidSchema, { type: "null" }] },
+    senderDeviceId: { anyOf: [uuidSchema, { type: "null" }] },
+    envelope: { type: "string" },
+    enqueuedAt: dateTimeResponseSchema,
+    expiresAt: dateTimeResponseSchema,
+    status: { type: "string", minLength: 1 },
+  },
+  required: [
+    "id",
+    "recipientDeviceId",
+    "conversationId",
+    "senderDeviceId",
+    "envelope",
+    "enqueuedAt",
+    "expiresAt",
+    "status",
+  ],
+  additionalProperties: false,
+} as const;
+
+/** JSON Schema for a successful mailbox submission response. */
+export const mailboxCreateResponseSchema = {
+  type: "object",
+  properties: {
+    messageId: uuidSchema,
+    recipientDeviceId: uuidSchema,
+    conversationId: { anyOf: [uuidSchema, { type: "null" }] },
+    senderDeviceId: uuidSchema,
+    envelope: { type: "string" },
+    enqueuedAt: dateTimeResponseSchema,
+    expiresAt: dateTimeResponseSchema,
+    status: { type: "string", minLength: 1 },
+  },
+  required: [
+    "messageId",
+    "recipientDeviceId",
+    "conversationId",
+    "senderDeviceId",
+    "envelope",
+    "enqueuedAt",
+    "expiresAt",
+    "status",
+  ],
+  additionalProperties: false,
+} as const;
+
+/** JSON Schema for a successful mailbox poll response. */
+export const mailboxPollResponseSchema = {
+  type: "object",
+  properties: {
+    messages: { type: "array", items: mailboxMessageResponseSchema },
+    nextCursor: { anyOf: [{ type: "string", minLength: 1 }, { type: "null" }] },
+  },
+  required: ["messages", "nextCursor"],
+  additionalProperties: false,
+} as const;
+
+/** JSON Schema for a successful mailbox acknowledgement response. */
+export const mailboxAckResponseSchema = {
+  type: "object",
+  properties: {
+    messageId: uuidSchema,
+    status: { type: "string", enum: ["acked"] },
+    receipt: {
+      type: "object",
+      properties: {
+        id: uuidSchema,
+        state: { type: "string", minLength: 1 },
+        receiptAt: dateTimeResponseSchema,
+      },
+      required: ["id", "state", "receiptAt"],
+      additionalProperties: false,
+    },
+  },
+  required: ["messageId", "status", "receipt"],
+  additionalProperties: false,
+} as const;
+
+/** JSON Schema for a successful delivery receipt listing. */
+export const deliveryReceiptsResponseSchema = {
+  type: "object",
+  properties: {
+    receipts: {
+      type: "array",
+      items: {
+        type: "object",
+        properties: {
+          id: uuidSchema,
+          messageId: uuidSchema,
+          recipientDeviceId: uuidSchema,
+          senderDeviceId: { anyOf: [uuidSchema, { type: "null" }] },
+          state: { type: "string", minLength: 1 },
+          receiptAt: dateTimeResponseSchema,
+          metadata: { type: "object", additionalProperties: true },
+        },
+        required: ["id", "messageId", "recipientDeviceId", "senderDeviceId", "state", "receiptAt", "metadata"],
+        additionalProperties: false,
+      },
+    },
+  },
+  required: ["receipts"],
+  additionalProperties: false,
+} as const;

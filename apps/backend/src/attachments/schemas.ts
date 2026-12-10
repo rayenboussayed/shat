@@ -1,3 +1,4 @@
+import { dateTimeResponseSchema } from "../http-schemas.ts";
 import { uuidSchema } from "../uuid.ts";
 
 /** Hard bounds for attachment uploads, shared by schemas and services. */
@@ -78,3 +79,26 @@ export interface AttachmentCapability {
   downloadToken: string;
   downloadTokenExpiresAt: string;
 }
+
+/** JSON Schema for a successful attachment upload response. */
+export const attachmentCreatedResponseSchema = {
+  type: "object",
+  properties: {
+    id: uuidSchema,
+    expiresAt: dateTimeResponseSchema,
+  },
+  required: ["id", "expiresAt"],
+  additionalProperties: false,
+} as const;
+
+/** JSON Schema for a successful download capability response. */
+export const attachmentCapabilityResponseSchema = {
+  type: "object",
+  properties: {
+    id: uuidSchema,
+    downloadToken: { type: "string", minLength: 1 },
+    downloadTokenExpiresAt: dateTimeResponseSchema,
+  },
+  required: ["id", "downloadToken", "downloadTokenExpiresAt"],
+  additionalProperties: false,
+} as const;
