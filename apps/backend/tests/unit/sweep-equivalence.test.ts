@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { CallRegistry, pruneCallMapIndexed } from "../../src/signaling/call-state.ts";
+import { CallRegistry, pruneCallMap } from "../../src/signaling/call-state.ts";
 import type { CallRecord } from "../../src/signaling/call-state.ts";
 import {
   KeyedRateLimiter,
@@ -430,7 +430,7 @@ describe("call-registry prune equivalence", () => {
         }
         const pruneAt = int(next, -100_000, 30_000_000);
         pruneCallMapLinear(linear, pruneAt);
-        pruneCallMapIndexed(indexed, pruneAt);
+        pruneCallMap(indexed, pruneAt);
         expect(Array.from(indexed.keys())).toEqual(Array.from(linear.keys()));
       }
     }
@@ -452,7 +452,7 @@ describe("call-registry prune equivalence", () => {
       indexed.set(record.callId, { ...record });
     }
     pruneCallMapLinear(linear, now + ACTIVE_TTL_MS);
-    pruneCallMapIndexed(indexed, now + ACTIVE_TTL_MS);
+    pruneCallMap(indexed, now + ACTIVE_TTL_MS);
     expect(indexed.size).toBe(10_000);
     expect(Array.from(indexed.keys())).toEqual(Array.from(linear.keys()));
   });

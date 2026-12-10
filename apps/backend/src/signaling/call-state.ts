@@ -175,7 +175,7 @@ export class CallRegistry {
 
   /** Drops calls whose lifetime has passed. */
   private prune(now: number): void {
-    pruneCallMapIndexed(this.calls, now);
+    pruneCallMap(this.calls, now);
   }
 
   /** Number of live calls tracked by this instance. */
@@ -189,23 +189,18 @@ function lifetimeOf(phase: CallPhase): number {
 }
 
 /**
- * Drops expired calls by iterating a snapshot of the
- * call ids by index instead of the live map iterator. No calls are started
- * during a prune, so the snapshot holds exactly the calls the live iteration
- * would visit, the per-phase expiry predicate is identical, and deletions
- * land in the same order.
+ * Drops expired calls by iterating the live map values. Deleting the
+ * currently visited entry during Map iteration is safe: every call
+ * present at prune start is visited exactly once, and no calls are
+ * started during a prune. Avoids a key snapshot allocation on every
+ * invite, which matters near the tracked-call cap.
  *
  * @param calls - The tracked calls. Mutated in place.
  * @param now - The server clock in milliseconds.
  */
-export function pruneCallMapIndexed(calls: Map<string, CallRecord>, now: number): void {
-  const keys = Array.from(calls.keys());
-  for (const callId of keys) {
-    if (callId === undefined) {
-      continue;
-    }
-    const call = calls.get(callId);
-    if (call !== undefined && now - call.updatedAt > lifetimeOf(call.phase)) {
+export function pruneCallMap(calls: Map<string, CallRecord>, now: number): void {
+  for (const call of calls.values()) {
+    if (now - call.updatedAt > lifetimeOf(call.phase)) {
       calls.delete(call.callId);
     }
   }
