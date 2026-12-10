@@ -13,6 +13,9 @@ export {
   isMailboxPollResponse,
 } from "./client-messages.ts";
 
+/** Typed openapi-fetch client factory shared by the frontend apps. */
+export { createApiClient } from "./client.ts";
+
 /** Shared demo-mode and Ghost Mode constants. */
 export {
   DEFAULT_RECIPIENT_DEVICE_ID,

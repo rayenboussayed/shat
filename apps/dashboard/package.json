@@ -12,7 +12,6 @@
     "dev": "vite"
   },
   "dependencies": {
-    "openapi-fetch": "0.17.0",
     "react": "19.3.1",
     "react-dom": "19.3.1",
     "shat-api-types": "*"

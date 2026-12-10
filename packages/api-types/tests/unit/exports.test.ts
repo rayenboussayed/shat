@@ -1,5 +1,6 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
+  createApiClient,
   GHOST_MODE_DEFAULT,
   isConversationListResponse,
   isGhostModeEnabled,
@@ -7,6 +8,23 @@ import {
 } from "../../src/index.js";
 
 describe("api-types package surface", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("exposes the client factory as a function", () => {
+    expect(typeof createApiClient).toBe("function");
+  });
+
+  it("sends requests to the base URL the client was created with", async () => {
+    const fetchMock = vi.fn(async (request: Request) => Response.json({ url: request.url }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    const { data } = await createApiClient("https://api.example.test").GET("/health");
+
+    expect(data).toEqual({ url: "https://api.example.test/health" });
+  });
+
   it("exposes the runtime guards as functions", () => {
     expect(typeof isConversationListResponse).toBe("function");
     expect(typeof isMailboxPollResponse).toBe("function");

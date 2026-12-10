@@ -1,5 +1,4 @@
-import createClient from "openapi-fetch";
-import type { paths } from "shat-api-types";
+import { createApiClient } from "shat-api-types";
 
 /**
  * Base URL for the SHAT API. Defaults to the local backend origin in
@@ -13,4 +12,4 @@ const API_BASE_URL: string =
  * instance so request and response shapes stay aligned with the generated
  * OpenAPI types.
  */
-export const api = createClient<paths>({ baseUrl: API_BASE_URL });
+export const api = createApiClient(API_BASE_URL);
