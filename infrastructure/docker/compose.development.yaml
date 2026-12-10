@@ -11,8 +11,16 @@
 
 name: shat-dev
 
+# Bounded container logs: rotate at 10 MB, keep 3 files per service.
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
 services:
   postgres:
+    logging: *logging
     image: postgres:16-alpine@sha256:f2f98726820d0342055351c6e9d36e705f5bfffb3dd53ff556325114b08afb6d
     environment:
       POSTGRES_USER: shat
@@ -28,6 +36,7 @@ services:
       start_period: 5s
 
   backend:
+    logging: *logging
     build:
       context: ../..
       dockerfile: infrastructure/docker/Dockerfile
@@ -63,6 +72,7 @@ services:
       start_period: 20s
 
   web:
+    logging: *logging
     build:
       context: ../..
       dockerfile: infrastructure/docker/Dockerfile.web
@@ -79,6 +89,7 @@ services:
         condition: service_healthy
 
   dashboard:
+    logging: *logging
     build:
       context: ../..
       dockerfile: infrastructure/docker/Dockerfile.dashboard

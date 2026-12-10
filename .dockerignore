@@ -6,6 +6,9 @@
 **/.env.*
 .git
 .agent-swarm
+.agents
+.github
+.husky
 **/*.tsbuildinfo
 var
 docs
